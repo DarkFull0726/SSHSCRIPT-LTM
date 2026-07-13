@@ -5,7 +5,7 @@
 #   Ubuntu 22/24/25
 # ═══════════════════════════════════════════════════════
 
-SCRIPT_VERSION="5.1"
+SCRIPT_VERSION="5.2"
 R='\033[0;31m'
 G='\033[0;32m'
 Y='\033[1;33m'
@@ -923,6 +923,11 @@ crear_usuario() {
         echo "$USR_NAME:$USR_PASS" | chpasswd
         chage -E $EXP_DATE -M 99999 $USR_NAME; usermod -f 0 $USR_NAME
     fi
+    mkdir -p /etc/hysteria-ltm
+    grep -v "^${USR_NAME}:" /etc/hysteria-ltm/ssh_creds.txt 2>/dev/null > /etc/hysteria-ltm/ssh_creds.tmp || true
+    echo "${USR_NAME}:${USR_PASS}" >> /etc/hysteria-ltm/ssh_creds.tmp
+    mv /etc/hysteria-ltm/ssh_creds.tmp /etc/hysteria-ltm/ssh_creds.txt
+    bash /etc/hysteria-ltm/install_udp_ltm.sh regen 2>/dev/null
     echo ""; sep; echo -e "  ${Y}  CREDENCIALES${NC}"; sep
     echo -e "  ${W}Usuario:${NC}  $USR_NAME"
     echo -e "  ${W}Password:${NC} $USR_PASS"
@@ -1750,9 +1755,12 @@ detectar_arch() {
 }
 
 obtener_usuarios() {
-    sqlite3 "$USER_DB" "SELECT password FROM users;" 2>/dev/null | while read -r p; do
-        printf '"%s",' "$p"
-    done | sed 's/,$//'
+    if [ -f /etc/hysteria-ltm/ssh_creds.txt ]; then
+        while IFS=: read -r u p; do
+            [ -z "$u" ] && continue
+            printf '"%s:%s",' "$u" "$p"
+        done < /etc/hysteria-ltm/ssh_creds.txt | sed 's/,$//'
+    fi
 }
 
 configurar_db() {
