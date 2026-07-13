@@ -5,7 +5,7 @@
 #   Ubuntu 22/24/25
 # ═══════════════════════════════════════════════════════
 
-SCRIPT_VERSION="5.6"
+SCRIPT_VERSION="5.7"
 R='\033[0;31m'
 G='\033[0;32m'
 Y='\033[1;33m'
@@ -1927,7 +1927,7 @@ INSTALLEOF
                 banner; sep; echo -e "  ${Y}  INSTALAR UDP HYSTERIA LTM${NC}"; sep; echo ""
                 read -p "  Dominio (ENTER para IP del servidor): " HM_DOMAIN
                 [ -z "$HM_DOMAIN" ] && HM_DOMAIN=$(curl -s -4 ifconfig.me 2>/dev/null || hostname -I | awk '{print $1}')
-                read -p "  Puerto UDP real (default 36712): " HM_PORT; HM_PORT=${HM_PORT:-36712}
+                read -p "  Puerto UDP real (default 36711): " HM_PORT; HM_PORT=${HM_PORT:-36711}
                 read -p "  Password inicial (default ltm2026): " HM_PASS; HM_PASS=${HM_PASS:-ltm2026}
                 echo -e "\n  ${C}Instalando dependencias...${NC}"
                 apt install -y sqlite3 openssl wget curl iptables > /dev/null 2>&1
@@ -1941,6 +1941,7 @@ INSTALLEOF
                 sudo ufw allow $HM_PORT/udp >/dev/null 2>&1
                 sudo ufw allow 10000:65000/udp >/dev/null 2>&1
                 sudo ufw --force enable >/dev/null 2>&1
+                sed -i "s/UDP_PORT=".*"/UDP_PORT=":$HM_PORT"/g" "$INSTALL_SCRIPT"
                 LTM_DOMAIN="$HM_DOMAIN" LTM_PORT=":${HM_PORT}" LTM_OBFS="LTM" LTM_PASSWORD="$HM_PASS" bash "$INSTALL_SCRIPT" install
                 echo -e "  ${G}OK UDP Hysteria LTM instalado${NC}"
                 echo -e "  ${NEON}◈${NC} Puerto real: ${Y}$HM_PORT${NC}  Rango cliente: ${Y}10000-65000${NC}  Obfs: ${Y}LTM${NC}  Pass: ${Y}$HM_PASS${NC}"
