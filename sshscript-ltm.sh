@@ -5,7 +5,7 @@
 #   Ubuntu 22/24/25
 # ═══════════════════════════════════════════════════════
 
-SCRIPT_VERSION="5.5"
+SCRIPT_VERSION="5.6"
 R='\033[0;31m'
 G='\033[0;32m'
 Y='\033[1;33m'
@@ -485,6 +485,18 @@ menu_udp() {
         case $OPT in
             1)
                 echo -e "\n  ${C}Instalando UDP Custom (Epro Dev Team)...${NC}"
+                sudo ufw allow 53/udp >/dev/null 2>&1
+                sudo ufw allow 5300/udp >/dev/null 2>&1
+                sudo ufw allow 7300/udp >/dev/null 2>&1
+                sudo ufw --force enable >/dev/null 2>&1
+                sudo ufw allow 53/udp >/dev/null 2>&1
+                sudo ufw allow 5300/udp >/dev/null 2>&1
+                sudo ufw allow 7300/udp >/dev/null 2>&1
+                sudo ufw --force enable >/dev/null 2>&1
+                sudo ufw allow 53/udp >/dev/null 2>&1
+                sudo ufw allow 5300/udp >/dev/null 2>&1
+                sudo ufw allow 7300/udp >/dev/null 2>&1
+                sudo ufw --force enable >/dev/null 2>&1
                 read -p "  Puerto a excluir (default 5300): " UDP_EXCL; UDP_EXCL=${UDP_EXCL:-5300}
                 wget -O /tmp/install-udp "https://drive.usercontent.google.com/download?id=1S3IE25v_fyUfCLslnujFBSBMNunDHDk2&export=download&confirm=t"
                 chmod +x /tmp/install-udp; bash /tmp/install-udp $UDP_EXCL
@@ -740,6 +752,15 @@ menu_ziv() {
         [ -f /etc/zivpn/config.json ] && PORT=$(cat /etc/zivpn/config.json | python3 -c "import json,sys; print(json.load(sys.stdin).get('listen',':5667').replace(':',''))" 2>/dev/null) && echo -e "  Puerto: ${Y}${PORT}${NC}"
         echo ""; sep
         echo -e "  ${W}[1]${NC} Instalar ZIV VPN V2 (Recomendado)"
+                sudo ufw allow 5667/udp >/dev/null 2>&1
+                sudo ufw allow 5667/tcp >/dev/null 2>&1
+                sudo ufw --force enable >/dev/null 2>&1
+                sudo ufw allow 5667/udp >/dev/null 2>&1
+                sudo ufw allow 5667/tcp >/dev/null 2>&1
+                sudo ufw --force enable >/dev/null 2>&1
+                sudo ufw allow 5667/udp >/dev/null 2>&1
+                sudo ufw allow 5667/tcp >/dev/null 2>&1
+                sudo ufw --force enable >/dev/null 2>&1
         echo -e "  ${W}[2]${NC} Instalar ZIV VPN V1"
         echo -e "  ${W}[3]${NC} Iniciar"
         echo -e "  ${W}[4]${NC} Detener"
@@ -1911,6 +1932,15 @@ INSTALLEOF
                 echo -e "\n  ${C}Instalando dependencias...${NC}"
                 apt install -y sqlite3 openssl wget curl iptables > /dev/null 2>&1
                 echo -e "  ${C}Instalando UDP Hysteria LTM (con NAT 10000-65000)...${NC}"
+                sudo ufw allow $HM_PORT/udp >/dev/null 2>&1
+                sudo ufw allow 10000:65000/udp >/dev/null 2>&1
+                sudo ufw --force enable >/dev/null 2>&1
+                sudo ufw allow $HM_PORT/udp >/dev/null 2>&1
+                sudo ufw allow 10000:65000/udp >/dev/null 2>&1
+                sudo ufw --force enable >/dev/null 2>&1
+                sudo ufw allow $HM_PORT/udp >/dev/null 2>&1
+                sudo ufw allow 10000:65000/udp >/dev/null 2>&1
+                sudo ufw --force enable >/dev/null 2>&1
                 LTM_DOMAIN="$HM_DOMAIN" LTM_PORT=":${HM_PORT}" LTM_OBFS="LTM" LTM_PASSWORD="$HM_PASS" bash "$INSTALL_SCRIPT" install
                 echo -e "  ${G}OK UDP Hysteria LTM instalado${NC}"
                 echo -e "  ${NEON}◈${NC} Puerto real: ${Y}$HM_PORT${NC}  Rango cliente: ${Y}10000-65000${NC}  Obfs: ${Y}LTM${NC}  Pass: ${Y}$HM_PASS${NC}"
