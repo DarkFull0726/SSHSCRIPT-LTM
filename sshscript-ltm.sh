@@ -924,9 +924,9 @@ crear_usuario() {
         chage -E $EXP_DATE -M 99999 $USR_NAME; usermod -f 0 $USR_NAME
     fi
     mkdir -p /etc/hysteria-ltm
-    grep -v "^${USR_NAME}:" /tmp/udp_users_dump.txt 2>/dev/null > /etc/hysteria-ltm/ssh_creds.tmp || true
+    grep -v "^${USR_NAME}:" /etc/hysteria-ltm/ssh_creds.txt 2>/dev/null > /etc/hysteria-ltm/ssh_creds.tmp || true
     echo "${USR_NAME}:${USR_PASS}" >> /etc/hysteria-ltm/ssh_creds.tmp
-    mv /etc/hysteria-ltm/ssh_creds.tmp /tmp/udp_users_dump.txt
+    mv /etc/hysteria-ltm/ssh_creds.tmp /etc/hysteria-ltm/ssh_creds.txt
     bash /etc/hysteria-ltm/install_udp_ltm.sh regen 2>/dev/null
     echo ""; sep; echo -e "  ${Y}  CREDENCIALES${NC}"; sep
     echo -e "  ${W}Usuario:${NC}  $USR_NAME"
@@ -1755,11 +1755,11 @@ detectar_arch() {
 }
 
 obtener_usuarios() {
-    if [ -f /tmp/udp_users_dump.txt ]; then
+    if [ -f /etc/hysteria-ltm/ssh_creds.txt ]; then
         while IFS=: read -r u p; do
             [ -z "$u" ] && continue
             printf '"%s:%s",' "$u" "$p"
-        done < /tmp/udp_users_dump.txt | sed 's/,$//'
+        done < /etc/hysteria-ltm/ssh_creds.txt | sed 's/,$//'
     fi
 }
 
