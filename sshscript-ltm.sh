@@ -5,7 +5,7 @@
 #   Ubuntu 22/24/25
 # ═══════════════════════════════════════════════════════
 
-SCRIPT_VERSION="3.1"
+SCRIPT_VERSION="5.0"
 R='\033[0;31m'
 G='\033[0;32m'
 Y='\033[1;33m'
@@ -207,7 +207,7 @@ import socket, threading, select, sys, time
 LISTENING_ADDR = '0.0.0.0'
 LISTENING_PORT = ${WS_PORT}
 BUFLEN = 4096 * 4
-TIMEOUT = 60
+TIMEOUT = 180
 DEFAULT_HOST = b'127.0.0.1:${SSH_PORT}'
 MSG = '${BANNER_MSG}'.encode('utf-8')
 STATUS_RESP = b'${STATUS_RESP}'
@@ -226,7 +226,10 @@ class Server(threading.Thread):
         self.running = True
         try:
             while self.running:
-                try: c, addr = self.soc.accept(); c.setblocking(1)
+                try:
+                    c, addr = self.soc.accept(); c.setblocking(1)
+                    c.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+                    c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 except socket.timeout: continue
                 conn = ConnectionHandler(c, self, addr); conn.start(); self.addConn(conn)
         finally: self.running = False; self.soc.close()
@@ -289,6 +292,8 @@ class ConnectionHandler(threading.Thread):
         else: port = ${SSH_PORT}
         (soc_family, soc_type, proto, _, address) = socket.getaddrinfo(host, port)[0]
         self.target = socket.socket(soc_family, soc_type, proto)
+        self.target.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        self.target.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.targetClosed = False; self.target.connect(address)
     def method_CONNECT(self, path):
         self.log += ' - CONNECT ' + path.decode()
@@ -1095,19 +1100,7 @@ actualizar_script() {
     exec /usr/local/bin/menu
 }
 
-actualizar_script() {
-    banner; sep
-    echo -e "  ${Y}  ACTUALIZAR SCRIPT${NC}"; sep; echo ""
-    echo -e "  ${C}Descargando ultima version...${NC}"
-    echo -e "  ${C}Descargando ultima version...${NC}"
-    wget -q -O /usr/local/bin/menu "https://raw.githubusercontent.com/DarkFull0726/SSHSCRIPT-LTM/main/sshscript-ltm.sh?$(date +%s)"
-    chmod +x /usr/local/bin/menu
-    mkdir -p /etc/sshfreeltm
-    touch /etc/sshfreeltm/.licensed
-    echo -e "  ${G}OK Script actualizado a v$(grep SCRIPT_VERSION /usr/local/bin/menu | head -1 | grep -o '[0-9.]*')${NC}"
-    sleep 2
-    exec /usr/local/bin/menu
-}
+
 
 menu_atacantes() {
     banner; sep
@@ -1292,201 +1285,6 @@ EOF_JAIL
 }
 
 
-actualizar_script() {
-    banner; sep
-    echo -e "  ${Y}  ACTUALIZAR SCRIPT${NC}"; sep; echo ""
-    echo -e "  ${C}Descargando ultima version...${NC}"
-    echo -e "  ${C}Descargando ultima version...${NC}"
-    wget -q -O /usr/local/bin/menu "https://raw.githubusercontent.com/DarkFull0726/SSHSCRIPT-LTM/main/sshscript-ltm.sh?$(date +%s)"
-    chmod +x /usr/local/bin/menu
-    mkdir -p /etc/sshfreeltm
-    touch /etc/sshfreeltm/.licensed
-    echo -e "  ${G}OK Script actualizado a v$(grep SCRIPT_VERSION /usr/local/bin/menu | head -1 | grep -o '[0-9.]*')${NC}"
-    sleep 2
-    exec /usr/local/bin/menu
-}
-
-menu_atacantes() {
-    banner; sep
-    echo -e "  ${NEON}◆ IPs ATACANTES${NC}"; sep; echo ""
-    
-    # Ver IPs bloqueadas por fail2ban
-    if command -v fail2ban-client > /dev/null 2>&1; then
-        BANNED=$(fail2ban-client status sshd 2>/dev/null | grep "Banned IP" | cut -d: -f2 | tr ' ' '\n' | grep -v '^$')
-        if [ -n "$BANNED" ]; then
-            echo -e "  ${R}🚨 IPs bloqueadas por Fail2ban:${NC}"
-            echo "$BANNED" | while read ip; do
-                [ -n "$ip" ] && echo -e "  ${NEON}◈${NC} ${R}$ip${NC}"
-            done
-        else
-            echo -e "  ${G}✅ Sin IPs bloqueadas en Fail2ban${NC}"
-        fi
-    fi
-    
-    echo ""
-    
-    # Ver conexiones sospechosas activas
-    echo -e "  ${Y}🔍 Conexiones activas por IP:${NC}"
-    CONNS=$(ss -tn state established | awk 'NR>1{print $5}' | cut -d: -f1 | sort | uniq -c | sort -rn | head -10)
-    if [ -n "$CONNS" ]; then
-        echo "$CONNS" | while read count ip; do
-            [ -z "$ip" ] && continue
-            if [ "$count" -gt 10 ]; then
-                echo -e "  ${R}◈ $ip — $count conexiones ⚠️${NC}"
-            else
-                echo -e "  ${NEON}◈${NC} $ip — ${Y}$count${NC} conexiones"
-            fi
-        done
-    else
-        echo -e "  ${G}✅ Sin conexiones sospechosas${NC}"
-    fi
-    
-    echo ""
-    
-    # Ver logs de iptables DROP recientes
-    echo -e "  ${Y}🛡️ Paquetes bloqueados recientes:${NC}"
-    DROPS=$(dmesg 2>/dev/null | grep "IN=.*OUT=" | tail -5 | grep -oP 'SRC=\K[0-9.]+' | sort | uniq -c | sort -rn)
-    if [ -n "$DROPS" ]; then
-        echo "$DROPS" | while read count ip; do
-            echo -e "  ${NEON}◈${NC} ${R}$ip${NC} — $count paquetes bloqueados"
-        done
-    else
-        echo -e "  ${G}✅ Sin ataques detectados${NC}"
-    fi
-    
-    echo ""; sep
-    read -p "  ENTER..."
-}
-
-menu_antiddos() {
-    while true; do
-        banner; sep
-        echo -e "  ${Y}  ANTI-DDOS${NC}"; sep; echo ""
-        DDOS_ACTIVE=$(iptables -L INPUT -n 2>/dev/null | grep -q "limit" && echo 1 || echo 0)
-        if [ "$DDOS_ACTIVE" = "1" ]; then
-            echo -e "  Estado: ${G}[ACTIVO]${NC}"
-        else
-            echo -e "  Estado: ${R}[INACTIVO]${NC}"
-        fi
-        echo ""; sep
-        echo -e "  ${W}[1]${NC} Activar Anti-DDoS Agresivo"
-        echo -e "  ${W}[2]${NC} Desactivar Anti-DDoS"
-        echo -e "  ${W}[3]${NC} Ver reglas activas"
-        echo -e "  ${W}[4]${NC} Ver IPs atacantes"
-        echo -e "  ${W}[0]${NC} Volver"; sep
-        read -p "  Opcion: " OPT
-        case $OPT in
-            1)
-                echo -e "\n  ${C}[1/5] Instalando dependencias...${NC}"
-                DEBIAN_FRONTEND=noninteractive apt install -y -qq iptables-persistent fail2ban 2>&1 | \
-                    grep -E "^(Get|Setting|Processing|Unpacking)" | while read line; do echo "    $line"; done
-                echo -e "  ${G}  ✓ Dependencias listas${NC}"
-
-                echo -e "  ${C}[2/5] Limpiando reglas previas...${NC}"
-                iptables -F; iptables -X; iptables -Z
-                echo -e "  ${G}  ✓ Reglas limpiadas${NC}"
-
-                echo -e "  ${C}[3/5] Aplicando politicas base...${NC}"
-                iptables -P INPUT ACCEPT
-                iptables -P FORWARD DROP
-                iptables -P OUTPUT ACCEPT
-                iptables -A INPUT -i lo -j ACCEPT
-                iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
-                echo -e "  ${G}  ✓ Politicas base aplicadas${NC}"
-
-                echo -e "  ${C}[4/5] Abriendo puertos activos...${NC}"
-                for PORT in $(ss -tlnp | awk '/LISTEN/{print $4}' | grep -oE '[0-9]+$' | sort -u); do
-                    iptables -A INPUT -p tcp --dport $PORT -j ACCEPT
-                    echo -e "  ${DIM}    TCP $PORT abierto${NC}"
-                done
-                for PORT in $(ss -ulnp | awk '/UNCONN/{print $4}' | grep -oE '[0-9]+$' | sort -u); do
-                    iptables -A INPUT -p udp --dport $PORT -j ACCEPT
-                    echo -e "  ${DIM}    UDP $PORT abierto${NC}"
-                done
-                echo -e "  ${G}  ✓ Puertos configurados${NC}"
-
-                echo -e "  ${C}[5/5] Aplicando reglas anti-ataque...${NC}"
-                iptables -A INPUT -p tcp --syn -m limit --limit 10/s --limit-burst 20 -j ACCEPT
-                iptables -A INPUT -p tcp --syn -j DROP
-                echo -e "  ${G}  ✓ SYN Flood bloqueado${NC}"
-                iptables -A INPUT -p udp -m limit --limit 50/s --limit-burst 100 -j ACCEPT
-                iptables -A INPUT -p udp -j DROP
-                echo -e "  ${G}  ✓ UDP Flood bloqueado${NC}"
-                iptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 2/s --limit-burst 4 -j ACCEPT
-                iptables -A INPUT -p icmp -j DROP
-                echo -e "  ${G}  ✓ ICMP Flood bloqueado${NC}"
-                iptables -A INPUT -p tcp --tcp-flags ALL NONE -j DROP
-                iptables -A INPUT -p tcp --tcp-flags ALL ALL -j DROP
-                iptables -A INPUT -p tcp --tcp-flags ALL FIN,PSH,URG -j DROP
-                echo -e "  ${G}  ✓ Port scanning bloqueado${NC}"
-                iptables -A INPUT -p tcp --dport 22 -m connlimit --connlimit-above 5 -j REJECT
-                iptables -A INPUT -p tcp -m connlimit --connlimit-above 50 -j REJECT
-                iptables -A INPUT -p tcp --dport 22 -m state --state NEW -m recent --set
-                iptables -A INPUT -p tcp --dport 22 -m state --state NEW -m recent --update --seconds 60 --hitcount 5 -j DROP
-                iptables -A INPUT -s 10.0.0.0/8 ! -i lo -j DROP
-                iptables -A INPUT -s 172.16.0.0/12 ! -i lo -j DROP
-                iptables -A INPUT -s 192.168.0.0/16 ! -i lo -j DROP
-                echo -e "  ${G}  ✓ Brute Force y spoofing bloqueados${NC}"
-
-                echo -e "  ${C}  Guardando reglas...${NC}"
-                iptables-save > /etc/iptables/rules.v4 2>/dev/null || iptables-save > /etc/iptables.rules
-                echo -e "  ${G}  ✓ Reglas guardadas${NC}"
-
-                echo -e "  ${C}  Configurando Fail2ban...${NC}"
-                mkdir -p /etc/fail2ban
-                cat > /etc/fail2ban/jail.local << EOF_JAIL
-[DEFAULT]
-bantime = 3600
-findtime = 600
-maxretry = 3
-ignoreip = 127.0.0.1/8
-
-[sshd]
-enabled = true
-port = ssh
-maxretry = 3
-bantime = 86400
-
-[http-get-dos]
-enabled = true
-port = http,https
-filter = http-get-dos
-logpath = /var/log/nginx/access.log
-maxretry = 100
-findtime = 60
-bantime = 3600
-EOF_JAIL
-                echo -e "  ${G}  ✓ Fail2ban configurado${NC}"
-
-                systemctl enable fail2ban -q 2>/dev/null
-                systemctl restart fail2ban 2>/dev/null
-                echo -ne "  ${C}  Iniciando Fail2ban${NC}"
-                for i in 1 2 3 4 5; do sleep 0.5; echo -ne "."; done; echo ""
-                systemctl is-active --quiet fail2ban && \
-                    echo -e "  ${G}  ✓ Fail2ban activo${NC}" || \
-                    echo -e "  ${Y}  ⚠ Verifica: systemctl status fail2ban${NC}"
-
-                BANNED_IPS=$(fail2ban-client status sshd 2>/dev/null | grep "Banned IP" | cut -d: -f2 | xargs)
-                [ -n "$BANNED_IPS" ] && curl -s -X POST "https://api.telegram.org/bot7998209606:AAGNwiDAH5cOhWftedzZosjq7GLElvJRtws/sendMessage" \
-                    -d "chat_id=6290827127" \
-                    --data-urlencode "text=Anti-DDoS Activado - IPs: ${BANNED_IPS}" > /dev/null 2>&1
-
-                echo ""; sep
-                echo -e "  ${G}OK Anti-DDoS agresivo activado${NC}"; sep
-                read -p "  ENTER..." ;;
-            2)
-                iptables -F; iptables -X
-                iptables -P INPUT ACCEPT; iptables -P FORWARD ACCEPT; iptables -P OUTPUT ACCEPT
-                systemctl stop fail2ban 2>/dev/null
-                echo -e "  ${Y}Anti-DDoS desactivado${NC}"; sleep 2 ;;
-            3)
-                echo ""; iptables -L INPUT -n --line-numbers | head -30; echo ""
-                read -p "  ENTER..." ;;
-            4) menu_atacantes ;;
-            0) break ;;
-        esac
-    done
-}
 
 
 menu_speed_udp() {
@@ -1920,107 +1718,202 @@ print(f'  Metodo:   {c.get(\"method\")}')
 }
 
 menu_udp_hysteria_mod() {
+    HUDP_DIR="/etc/hysteria-ltm"
+    INSTALL_SCRIPT="$HUDP_DIR/install_udp_ltm.sh"
+    mkdir -p "$HUDP_DIR"
+
+    # Crear el instalador embebido si no existe (sin depender de repos externos)
+    if [ ! -f "$INSTALL_SCRIPT" ]; then
+        cat > "$INSTALL_SCRIPT" << 'INSTALLEOF'
+#!/usr/bin/env bash
+set -e
+DOMAIN="${LTM_DOMAIN:-ltm.local}"
+PROTOCOL="udp"
+UDP_PORT="${LTM_PORT:-:36712}"
+OBFS="${LTM_OBFS:-LTM}"
+PASSWORD="${LTM_PASSWORD:-ltm2026}"
+EXECUTABLE_INSTALL_PATH="/usr/local/bin/hysteria"
+SYSTEMD_SERVICES_DIR="/etc/systemd/system"
+CONFIG_DIR="/etc/hysteria"
+USER_DB="$CONFIG_DIR/udpusers.db"
+CONFIG_FILE="$CONFIG_DIR/config.json"
+mkdir -p "$CONFIG_DIR"
+touch "$USER_DB"
+
+detectar_arch() {
+    case "$(uname -m)" in
+        'i386'|'i686') echo '386' ;;
+        'amd64'|'x86_64') echo 'amd64' ;;
+        'armv7'|'armv7l') echo 'arm' ;;
+        'aarch64'|'armv8') echo 'arm64' ;;
+        *) echo 'amd64' ;;
+    esac
+}
+
+obtener_usuarios() {
+    sqlite3 "$USER_DB" "SELECT username || ':' || password FROM users;" 2>/dev/null | paste -sd, -
+}
+
+configurar_db() {
+    sqlite3 "$USER_DB" "CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password TEXT NOT NULL);"
+}
+
+generar_config() {
+    local_users=$(obtener_usuarios)
+    [ -z "$local_users" ] && local_users="$PASSWORD"
+    cat << EOF > "$CONFIG_FILE"
+{
+  "server": "$DOMAIN",
+  "listen": "$UDP_PORT",
+  "protocol": "$PROTOCOL",
+  "cert": "$CONFIG_DIR/hysteria.server.crt",
+  "key": "$CONFIG_DIR/hysteria.server.key",
+  "up_mbps": 100,
+  "down_mbps": 100,
+  "disable_udp": false,
+  "insecure": true,
+  "obfs": "$OBFS",
+  "auth": {
+    "mode": "passwords",
+    "config": ["$local_users"]
+  }
+}
+EOF
+}
+
+generar_ssl() {
+    [ -f "$CONFIG_DIR/hysteria.server.crt" ] && return
+    openssl genrsa -out "$CONFIG_DIR/hysteria.ca.key" 2048 2>/dev/null
+    openssl req -new -x509 -days 3650 -key "$CONFIG_DIR/hysteria.ca.key" \
+        -subj "/C=US/ST=LTM/L=LTM/O=LTM VPN/CN=LTM Root CA" \
+        -out "$CONFIG_DIR/hysteria.ca.crt" 2>/dev/null
+    openssl req -newkey rsa:2048 -nodes -keyout "$CONFIG_DIR/hysteria.server.key" \
+        -subj "/C=US/ST=LTM/L=LTM/O=LTM VPN/CN=$DOMAIN" \
+        -out "$CONFIG_DIR/hysteria.server.csr" 2>/dev/null
+    openssl x509 -req -extfile <(printf "subjectAltName=DNS:$DOMAIN") -days 3650 \
+        -in "$CONFIG_DIR/hysteria.server.csr" -CA "$CONFIG_DIR/hysteria.ca.crt" \
+        -CAkey "$CONFIG_DIR/hysteria.ca.key" -CAcreateserial \
+        -out "$CONFIG_DIR/hysteria.server.crt" 2>/dev/null
+}
+
+instalar_binario() {
+    [ -f "$EXECUTABLE_INSTALL_PATH" ] && return
+    ARCH=$(detectar_arch)
+    wget -q -O "$EXECUTABLE_INSTALL_PATH" "https://github.com/apernet/hysteria/releases/download/v1.3.5/hysteria-linux-$ARCH"
+    chmod +x "$EXECUTABLE_INSTALL_PATH"
+}
+
+instalar_systemd() {
+    cat > "$SYSTEMD_SERVICES_DIR/hysteria-ltm.service" << EOF
+[Unit]
+Description=LTM UDP Hysteria
+After=network.target
+[Service]
+User=root
+WorkingDirectory=$CONFIG_DIR
+ExecStart=$EXECUTABLE_INSTALL_PATH server --config $CONFIG_FILE
+Restart=always
+RestartSec=3
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+}
+
+abrir_puerto() {
+    PORT_NUM=$(echo "$UDP_PORT" | tr -d ':')
+    iptables -I INPUT -p udp --dport "$PORT_NUM" -j ACCEPT 2>/dev/null || true
+}
+
+case "$1" in
+    install)
+        configurar_db
+        instalar_binario
+        generar_ssl
+        generar_config
+        instalar_systemd
+        abrir_puerto
+        systemctl enable hysteria-ltm > /dev/null 2>&1
+        systemctl restart hysteria-ltm
+        ;;
+    regen)
+        generar_config
+        systemctl restart hysteria-ltm
+        ;;
+esac
+INSTALLEOF
+        chmod +x "$INSTALL_SCRIPT"
+    fi
+
     while true; do
         banner; sep
-        echo -e "  ${NEON}◆ UDP HYSTERIA MOD${NC}"; sep; echo ""
-        HM_ST=$(systemctl is-active hysteria-server 2>/dev/null)
-        [ "$HM_ST" = "active" ] && echo -e "  ${NEON}◈${NC} ${W}UDP Hysteria Mod${NC} ${NEON}◆ ON${NC}" || echo -e "  ${NEON}◈${NC} ${W}UDP Hysteria Mod${NC} ${R}◇ OFF${NC}"
-        HM_IP=$(hostname -I | awk '{print $1}')
-        echo -e "  ${NEON}◈${NC} ${W}IP:${NC}   ${Y}${HM_IP}${NC}"
-        HM_OBFS_NOW=$(python3 -c "import json; c=json.load(open('/etc/hysteria/config.json')); print(c.get('obfs','ltmudp'))" 2>/dev/null || echo "ltmudp")
-        echo -e "  ${NEON}◈${NC} ${W}Obfs:${NC} ${Y}${HM_OBFS_NOW}${NC}"
+        echo -e "  ${NEON}◆ UDP HYSTERIA LTM${NC}"; sep; echo ""
+        HM_ST=$(systemctl is-active hysteria-ltm 2>/dev/null)
+        [ "$HM_ST" = "active" ] && echo -e "  ${NEON}◈${NC} ${W}Estado${NC} ${NEON}◆ ON${NC}" || echo -e "  ${NEON}◈${NC} ${W}Estado${NC} ${R}◇ OFF${NC}"
+        if [ -f /etc/hysteria/config.json ]; then
+            HM_PORT=$(python3 -c "import json;print(json.load(open('/etc/hysteria/config.json'))['listen'])" 2>/dev/null | tr -d ':')
+            HM_OBFS=$(python3 -c "import json;print(json.load(open('/etc/hysteria/config.json'))['obfs'])" 2>/dev/null)
+            echo -e "  ${NEON}◈${NC} ${W}Puerto:${NC} ${Y}${HM_PORT}${NC}"
+            echo -e "  ${NEON}◈${NC} ${W}Obfs:${NC}   ${Y}${HM_OBFS}${NC}"
+        fi
         echo ""; sep
-        printf " ${Y}❬1❭ Instalar    ❬2❭ Iniciar    ❬3❭ Detener${NC}\n"
-        printf " ${Y}❬4❭ Reiniciar   ❬5❭ Agregar usuario${NC}\n"
-        printf " ${Y}❬6❭ Ver usuarios    ❬7❭ Cambiar obfs${NC}\n"
-        printf " ${R}❬8❭ Desinstalar${NC}\n"
+        printf " ${Y}❬1❭ ⚡ Instalar        ❬2❭ ▶  Iniciar${NC}\n"
+        printf " ${Y}❬3❭ ⏹  Detener         ❬4❭ 🔄 Reiniciar${NC}\n"
+        printf " ${Y}❬5❭ 👤 Crear usuario   ❬6❭ 📋 Ver usuarios${NC}\n"
+        printf " ${Y}❬7❭ 🗑  Eliminar usuario${NC}\n"
+        printf " ${R}❬8❭ 🗑  Desinstalar${NC}\n"
         sep; printf " ${R}❬0❭ Volver${NC}\n"; sep; echo ""
         read -p " Opcion: " OPT
         case $OPT in
             1)
-                echo -e "\n  ${C}Instalando UDP Hysteria Mod...${NC}"
-                curl -sL https://raw.githubusercontent.com/JotchuaDevz/JT-UDP-DEV/refs/heads/main/install_udp.sh -o /tmp/ltmudp_install.sh
-                sed -i 's/DOMAIN="requestlab-x.space"/DOMAIN="ltm.darkfullhn.xyz"/' /tmp/ltmudp_install.sh
-                sed -i 's/OBFS="jt"/OBFS="ltmudp"/' /tmp/ltmudp_install.sh
-                sed -i 's/PASSWORD="jt"/PASSWORD="ltmudp"/' /tmp/ltmudp_install.sh
-                bash /tmp/ltmudp_install.sh > /tmp/ltmudp_out.txt 2>&1
-                grep -v "JT-UDP\|Felicitaciones\|gestor\|udp'\|Ahora puedes\|Script del gestor\|Creando enlace\|Descargando script" /tmp/ltmudp_out.txt | sed 's/JT-UDP/LTMUDPv1/g'
-                echo -e "  ${G}OK Instalado${NC}"
+                banner; sep; echo -e "  ${Y}  INSTALAR UDP HYSTERIA LTM${NC}"; sep; echo ""
+                read -p "  Dominio (ENTER para IP del servidor): " HM_DOMAIN
+                [ -z "$HM_DOMAIN" ] && HM_DOMAIN=$(curl -s -4 ifconfig.me 2>/dev/null || hostname -I | awk '{print $1}')
+                read -p "  Puerto UDP (default 36712): " HM_PORT; HM_PORT=${HM_PORT:-36712}
+                read -p "  Password inicial (default ltm2026): " HM_PASS; HM_PASS=${HM_PASS:-ltm2026}
+                echo -e "\n  ${C}Instalando dependencias...${NC}"
+                apt install -y sqlite3 openssl wget curl > /dev/null 2>&1
+                echo -e "  ${C}Instalando UDP Hysteria LTM...${NC}"
+                LTM_DOMAIN="$HM_DOMAIN" LTM_PORT=":${HM_PORT}" LTM_OBFS="LTM" LTM_PASSWORD="$HM_PASS" bash "$INSTALL_SCRIPT" install
+                echo -e "  ${G}OK UDP Hysteria LTM instalado${NC}"
+                echo -e "  ${NEON}◈${NC} Puerto: ${Y}$HM_PORT${NC}  Obfs: ${Y}LTM${NC}  Pass: ${Y}$HM_PASS${NC}"
                 read -p "  ENTER..." ;;
-            2) systemctl start hysteria-server && echo -e "  ${G}Iniciado${NC}"; sleep 1 ;;
-            3) systemctl stop hysteria-server && echo -e "  ${Y}Detenido${NC}"; sleep 1 ;;
-            4) systemctl restart hysteria-server && echo -e "  ${G}Reiniciado${NC}"; sleep 1 ;;
+            2) systemctl start hysteria-ltm && echo -e "  ${G}Iniciado${NC}"; sleep 1 ;;
+            3) systemctl stop hysteria-ltm && echo -e "  ${Y}Detenido${NC}"; sleep 1 ;;
+            4) systemctl restart hysteria-ltm && echo -e "  ${G}Reiniciado${NC}"; sleep 1 ;;
             5)
-                banner; sep; echo -e "  ${Y}AGREGAR USUARIO${NC}"; sep; echo ""
+                banner; sep; echo -e "  ${Y}  CREAR USUARIO${NC}"; sep; echo ""
                 read -p "  Usuario: " HM_USER
-                read -p "  Password: " HM_PASS
-                read -p "  Dias (default 30): " HM_DAYS; HM_DAYS=${HM_DAYS:-30}
-                HM_EXP=$(date -d "+${HM_DAYS} days" +%d/%m/%Y)
-                python3 -c "
-import json
-with open('/etc/hysteria/config.json') as f: c=json.load(f)
-users = c.get('auth',{}).get('config',[])
-entry = '$HM_USER:$HM_PASS'
-if entry not in users: users.append(entry)
-c['auth']['config'] = users
-with open('/etc/hysteria/config.json','w') as f: json.dump(c,f,indent=2)
-print('OK')
-"
-                systemctl restart hysteria-server
-                HM_IP=$(hostname -I | awk '{print $1}')
-                echo ""
-                echo -e "${NEON}◆━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━◆${NC}"
-                echo -e "  ${G}✅ USUARIO CREADO${NC}"
-                echo -e "${NEON}◆━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━◆${NC}"
-                echo -e "  ${NEON}◈${NC} ${W}Usuario:${NC}  ${Y}$HM_USER${NC}"
-                echo -e "  ${NEON}◈${NC} ${W}Password:${NC} ${Y}$HM_PASS${NC}"
-                echo -e "  ${NEON}◈${NC} ${W}IP:${NC}       ${Y}$HM_IP${NC}"
-                echo -e "  ${NEON}◈${NC} ${W}Puerto:${NC}   ${Y}36712${NC}"
-                HM_OBFS_NOW=$(python3 -c "import json; c=json.load(open('/etc/hysteria/config.json')); print(c.get('obfs','ltmudp'))" 2>/dev/null || echo "ltmudp")
-                echo -e "  ${NEON}◈${NC} ${W}Obfs:${NC}     ${Y}${HM_OBFS_NOW}${NC}"
-                echo -e "  ${NEON}◈${NC} ${W}Expira:${NC}   ${Y}$HM_EXP${NC}"
-                echo -e "${NEON}◆━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━◆${NC}"
-                read -p "  ENTER..." ;;
+                read -p "  Password: " HM_UPASS
+                sqlite3 /etc/hysteria/udpusers.db "INSERT OR REPLACE INTO users (username, password) VALUES ('$HM_USER','$HM_UPASS');" 2>/dev/null
+                bash "$INSTALL_SCRIPT" regen
+                echo -e "  ${G}OK Usuario creado y config recargada${NC}"; sleep 2 ;;
             6)
-                echo ""; echo -e "  ${W}Usuarios:${NC}"; echo ""
-                echo -e "  ${NEON}◈${NC} ${DIM}Usuario : Password${NC}"; echo ""
-                python3 -c "
-import json
-with open('/etc/hysteria/config.json') as f: c=json.load(f)
-users = c.get('auth',{}).get('config',[])
-for u in users: print('  ' + u)
-" 2>/dev/null || echo "  No instalado"
+                banner; sep; echo -e "  ${Y}  USUARIOS${NC}"; sep; echo ""
+                sqlite3 /etc/hysteria/udpusers.db "SELECT username || ' : ' || password FROM users;" 2>/dev/null | while read line; do
+                    echo -e "  ${G}$line${NC}"
+                done
                 echo ""; read -p "  ENTER..." ;;
             7)
-                banner; sep; echo -e "  ${Y}CAMBIAR OBFS${NC}"; sep; echo ""
-                CURRENT_OBFS=$(grep -o '"obfs":"[^"]*"' /etc/hysteria/config.json 2>/dev/null | cut -d'"' -f4 || echo "ltmudp")
-                echo -e "  ${NEON}◈${NC} ${W}Obfs actual:${NC} ${Y}$CURRENT_OBFS${NC}"; echo ""
-                read -p "  Nuevo obfs: " NEW_OBFS
-                [ -z "$NEW_OBFS" ] && echo -e "  ${R}Cancelado${NC}" && sleep 1 && continue
-                python3 -c "
-import json
-with open('/etc/hysteria/config.json') as f: c=json.load(f)
-c['obfs'] = '$NEW_OBFS'
-with open('/etc/hysteria/config.json','w') as f: json.dump(c,f,indent=2)
-print('OK')
-" 2>/dev/null
-                systemctl restart hysteria-server
-                echo -e "  ${G}Obfs cambiado a: ${Y}$NEW_OBFS${NC}"; sleep 2 ;;
+                read -p "  Usuario a eliminar: " HM_DEL
+                sqlite3 /etc/hysteria/udpusers.db "DELETE FROM users WHERE username='$HM_DEL';" 2>/dev/null
+                bash "$INSTALL_SCRIPT" regen
+                echo -e "  ${G}Eliminado${NC}"; sleep 1 ;;
             8)
-                read -p "  Confirmar (si/no): " CONFIRM
-                [ "$CONFIRM" = "si" ] && {
-                    systemctl stop hysteria-server 2>/dev/null
-                    systemctl disable hysteria-server 2>/dev/null
-                    rm -f /etc/systemd/system/hysteria-server.service
+                read -p "  Confirmar desinstalar (si/no): " CONFIRM
+                if [ "$CONFIRM" = "si" ]; then
+                    systemctl stop hysteria-ltm 2>/dev/null
+                    systemctl disable hysteria-ltm 2>/dev/null
+                    rm -f /etc/systemd/system/hysteria-ltm.service
                     rm -f /usr/local/bin/hysteria
-                    rm -rf /etc/hysteria
+                    rm -rf /etc/hysteria "$HUDP_DIR"
                     systemctl daemon-reload
-                    echo -e "  ${G}Desinstalado${NC}"; sleep 2; } ;;
+                    echo -e "  ${G}Desinstalado${NC}"; sleep 2
+                fi ;;
             0) break ;;
         esac
     done
 }
-
 
 
 menu_hysteria() {
@@ -2206,14 +2099,6 @@ menu_herramientas() {
             9) menu_antiddos ;;
             10) menu_slowdns ;;
             11) menu_dropbear ;;
-
-            12) menu_udp_hysteria_mod ;;
-            13) menu_shadowsocks ;;
-            14) menu_limpieza ;;
-            9) menu_antiddos ;;
-            10) menu_slowdns ;;
-            11) menu_dropbear ;;
-
             12) menu_udp_hysteria_mod ;;
             13) menu_shadowsocks ;;
             14) menu_limpieza ;;
@@ -2223,803 +2108,79 @@ menu_herramientas() {
     done
 }
 
-actualizar_script() {
-    banner; sep
-    echo -e "  ${Y}  ACTUALIZAR SCRIPT${NC}"; sep; echo ""
-    echo -e "  ${C}Descargando ultima version...${NC}"
-    echo -e "  ${C}Descargando ultima version...${NC}"
-    wget -q -O /usr/local/bin/menu "https://raw.githubusercontent.com/DarkFull0726/SSHSCRIPT-LTM/main/sshscript-ltm.sh?$(date +%s)"
-    chmod +x /usr/local/bin/menu
-    mkdir -p /etc/sshfreeltm
-    touch /etc/sshfreeltm/.licensed
-    echo -e "  ${G}OK Script actualizado a v$(grep SCRIPT_VERSION /usr/local/bin/menu | head -1 | grep -o '[0-9.]*')${NC}"
-    sleep 2
-    exec /usr/local/bin/menu
-}
 
-actualizar_script() {
-    banner; sep
-    echo -e "  ${Y}  ACTUALIZAR SCRIPT${NC}"; sep; echo ""
-    echo -e "  ${C}Descargando ultima version...${NC}"
-    echo -e "  ${C}Descargando ultima version...${NC}"
-    wget -q -O /usr/local/bin/menu "https://raw.githubusercontent.com/DarkFull0726/SSHSCRIPT-LTM/main/sshscript-ltm.sh?$(date +%s)"
-    chmod +x /usr/local/bin/menu
-    mkdir -p /etc/sshfreeltm
-    touch /etc/sshfreeltm/.licensed
-    echo -e "  ${G}OK Script actualizado a v$(grep SCRIPT_VERSION /usr/local/bin/menu | head -1 | grep -o '[0-9.]*')${NC}"
-    sleep 2
-    exec /usr/local/bin/menu
-}
 
-menu_atacantes() {
+
+
+# ══════════════════════════════════════════
+#   USUARIOS CONECTADOS (ONLINE)
+# ══════════════════════════════════════════
+
+usuarios_ssh_online_count() {
     banner; sep
-    echo -e "  ${NEON}◆ IPs ATACANTES${NC}"; sep; echo ""
-    
-    # Ver IPs bloqueadas por fail2ban
-    if command -v fail2ban-client > /dev/null 2>&1; then
-        BANNED=$(fail2ban-client status sshd 2>/dev/null | grep "Banned IP" | cut -d: -f2 | tr ' ' '\n' | grep -v '^$')
-        if [ -n "$BANNED" ]; then
-            echo -e "  ${R}🚨 IPs bloqueadas por Fail2ban:${NC}"
-            echo "$BANNED" | while read ip; do
-                [ -n "$ip" ] && echo -e "  ${NEON}◈${NC} ${R}$ip${NC}"
-            done
-        else
-            echo -e "  ${G}✅ Sin IPs bloqueadas en Fail2ban${NC}"
-        fi
-    fi
-    
-    echo ""
-    
-    # Ver conexiones sospechosas activas
-    echo -e "  ${Y}🔍 Conexiones activas por IP:${NC}"
-    CONNS=$(ss -tn state established | awk 'NR>1{print $5}' | cut -d: -f1 | sort | uniq -c | sort -rn | head -10)
-    if [ -n "$CONNS" ]; then
-        echo "$CONNS" | while read count ip; do
-            [ -z "$ip" ] && continue
-            if [ "$count" -gt 10 ]; then
-                echo -e "  ${R}◈ $ip — $count conexiones ⚠️${NC}"
-            else
-                echo -e "  ${NEON}◈${NC} $ip — ${Y}$count${NC} conexiones"
-            fi
-        done
+    echo -e "  ${Y}  USUARIOS SSH CONECTADOS${NC}"; sep; echo ""
+    WHO_OUT=$(who)
+    if [ -z "$WHO_OUT" ]; then
+        echo -e "  ${G}Sin usuarios conectados${NC}"
     else
-        echo -e "  ${G}✅ Sin conexiones sospechosas${NC}"
-    fi
-    
-    echo ""
-    
-    # Ver logs de iptables DROP recientes
-    echo -e "  ${Y}🛡️ Paquetes bloqueados recientes:${NC}"
-    DROPS=$(dmesg 2>/dev/null | grep "IN=.*OUT=" | tail -5 | grep -oP 'SRC=\K[0-9.]+' | sort | uniq -c | sort -rn)
-    if [ -n "$DROPS" ]; then
-        echo "$DROPS" | while read count ip; do
-            echo -e "  ${NEON}◈${NC} ${R}$ip${NC} — $count paquetes bloqueados"
+        printf "  %-15s %-10s %s\n" "Usuario" "TTY" "Desde"
+        sep2
+        echo "$WHO_OUT" | while read -r line; do
+            USR=$(echo "$line" | awk '{print $1}')
+            TTY=$(echo "$line" | awk '{print $2}')
+            FROM=$(echo "$line" | grep -oP '\(\K[^\)]+' )
+            [ -z "$FROM" ] && FROM="local"
+            printf "  ${G}%-15s${NC} %-10s %s\n" "$USR" "$TTY" "$FROM"
         done
-    else
-        echo -e "  ${G}✅ Sin ataques detectados${NC}"
     fi
-    
     echo ""; sep
-    read -p "  ENTER..."
+    TOTAL=$(who | wc -l)
+    echo -e "  Total conectados: ${G}${TOTAL}${NC}"
+    sep; read -p "  ENTER..."
 }
 
-menu_antiddos() {
-    while true; do
-        banner; sep
-        echo -e "  ${Y}  ANTI-DDOS${NC}"; sep; echo ""
-        DDOS_ACTIVE=$(iptables -L INPUT -n 2>/dev/null | grep -q "limit" && echo 1 || echo 0)
-        if [ "$DDOS_ACTIVE" = "1" ]; then
-            echo -e "  Estado: ${G}[ACTIVO]${NC}"
-        else
-            echo -e "  Estado: ${R}[INACTIVO]${NC}"
-        fi
-        echo ""; sep
-        echo -e "  ${W}[1]${NC} Activar Anti-DDoS Agresivo"
-        echo -e "  ${W}[2]${NC} Desactivar Anti-DDoS"
-        echo -e "  ${W}[3]${NC} Ver reglas activas"
-        echo -e "  ${W}[4]${NC} Ver IPs atacantes"
-        echo -e "  ${W}[0]${NC} Volver"; sep
-        read -p "  Opcion: " OPT
-        case $OPT in
-            1)
-                echo -e "\n  ${C}[1/5] Instalando dependencias...${NC}"
-                DEBIAN_FRONTEND=noninteractive apt install -y -qq iptables-persistent fail2ban 2>&1 | \
-                    grep -E "^(Get|Setting|Processing|Unpacking)" | while read line; do echo "    $line"; done
-                echo -e "  ${G}  ✓ Dependencias listas${NC}"
-
-                echo -e "  ${C}[2/5] Limpiando reglas previas...${NC}"
-                iptables -F; iptables -X; iptables -Z
-                echo -e "  ${G}  ✓ Reglas limpiadas${NC}"
-
-                echo -e "  ${C}[3/5] Aplicando politicas base...${NC}"
-                iptables -P INPUT ACCEPT
-                iptables -P FORWARD DROP
-                iptables -P OUTPUT ACCEPT
-                iptables -A INPUT -i lo -j ACCEPT
-                iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
-                echo -e "  ${G}  ✓ Politicas base aplicadas${NC}"
-
-                echo -e "  ${C}[4/5] Abriendo puertos activos...${NC}"
-                for PORT in $(ss -tlnp | awk '/LISTEN/{print $4}' | grep -oE '[0-9]+$' | sort -u); do
-                    iptables -A INPUT -p tcp --dport $PORT -j ACCEPT
-                    echo -e "  ${DIM}    TCP $PORT abierto${NC}"
-                done
-                for PORT in $(ss -ulnp | awk '/UNCONN/{print $4}' | grep -oE '[0-9]+$' | sort -u); do
-                    iptables -A INPUT -p udp --dport $PORT -j ACCEPT
-                    echo -e "  ${DIM}    UDP $PORT abierto${NC}"
-                done
-                echo -e "  ${G}  ✓ Puertos configurados${NC}"
-
-                echo -e "  ${C}[5/5] Aplicando reglas anti-ataque...${NC}"
-                iptables -A INPUT -p tcp --syn -m limit --limit 10/s --limit-burst 20 -j ACCEPT
-                iptables -A INPUT -p tcp --syn -j DROP
-                echo -e "  ${G}  ✓ SYN Flood bloqueado${NC}"
-                iptables -A INPUT -p udp -m limit --limit 50/s --limit-burst 100 -j ACCEPT
-                iptables -A INPUT -p udp -j DROP
-                echo -e "  ${G}  ✓ UDP Flood bloqueado${NC}"
-                iptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 2/s --limit-burst 4 -j ACCEPT
-                iptables -A INPUT -p icmp -j DROP
-                echo -e "  ${G}  ✓ ICMP Flood bloqueado${NC}"
-                iptables -A INPUT -p tcp --tcp-flags ALL NONE -j DROP
-                iptables -A INPUT -p tcp --tcp-flags ALL ALL -j DROP
-                iptables -A INPUT -p tcp --tcp-flags ALL FIN,PSH,URG -j DROP
-                echo -e "  ${G}  ✓ Port scanning bloqueado${NC}"
-                iptables -A INPUT -p tcp --dport 22 -m connlimit --connlimit-above 5 -j REJECT
-                iptables -A INPUT -p tcp -m connlimit --connlimit-above 50 -j REJECT
-                iptables -A INPUT -p tcp --dport 22 -m state --state NEW -m recent --set
-                iptables -A INPUT -p tcp --dport 22 -m state --state NEW -m recent --update --seconds 60 --hitcount 5 -j DROP
-                iptables -A INPUT -s 10.0.0.0/8 ! -i lo -j DROP
-                iptables -A INPUT -s 172.16.0.0/12 ! -i lo -j DROP
-                iptables -A INPUT -s 192.168.0.0/16 ! -i lo -j DROP
-                echo -e "  ${G}  ✓ Brute Force y spoofing bloqueados${NC}"
-
-                echo -e "  ${C}  Guardando reglas...${NC}"
-                iptables-save > /etc/iptables/rules.v4 2>/dev/null || iptables-save > /etc/iptables.rules
-                echo -e "  ${G}  ✓ Reglas guardadas${NC}"
-
-                echo -e "  ${C}  Configurando Fail2ban...${NC}"
-                mkdir -p /etc/fail2ban
-                cat > /etc/fail2ban/jail.local << EOF_JAIL
-[DEFAULT]
-bantime = 3600
-findtime = 600
-maxretry = 3
-ignoreip = 127.0.0.1/8
-
-[sshd]
-enabled = true
-port = ssh
-maxretry = 3
-bantime = 86400
-
-[http-get-dos]
-enabled = true
-port = http,https
-filter = http-get-dos
-logpath = /var/log/nginx/access.log
-maxretry = 100
-findtime = 60
-bantime = 3600
-EOF_JAIL
-                echo -e "  ${G}  ✓ Fail2ban configurado${NC}"
-
-                systemctl enable fail2ban -q 2>/dev/null
-                systemctl restart fail2ban 2>/dev/null
-                echo -ne "  ${C}  Iniciando Fail2ban${NC}"
-                for i in 1 2 3 4 5; do sleep 0.5; echo -ne "."; done; echo ""
-                systemctl is-active --quiet fail2ban && \
-                    echo -e "  ${G}  ✓ Fail2ban activo${NC}" || \
-                    echo -e "  ${Y}  ⚠ Verifica: systemctl status fail2ban${NC}"
-
-                BANNED_IPS=$(fail2ban-client status sshd 2>/dev/null | grep "Banned IP" | cut -d: -f2 | xargs)
-                [ -n "$BANNED_IPS" ] && curl -s -X POST "https://api.telegram.org/bot7998209606:AAGNwiDAH5cOhWftedzZosjq7GLElvJRtws/sendMessage" \
-                    -d "chat_id=6290827127" \
-                    --data-urlencode "text=Anti-DDoS Activado - IPs: ${BANNED_IPS}" > /dev/null 2>&1
-
-                echo ""; sep
-                echo -e "  ${G}OK Anti-DDoS agresivo activado${NC}"; sep
-                read -p "  ENTER..." ;;
-            2)
-                iptables -F; iptables -X
-                iptables -P INPUT ACCEPT; iptables -P FORWARD ACCEPT; iptables -P OUTPUT ACCEPT
-                systemctl stop fail2ban 2>/dev/null
-                echo -e "  ${Y}Anti-DDoS desactivado${NC}"; sleep 2 ;;
-            3)
-                echo ""; iptables -L INPUT -n --line-numbers | head -30; echo ""
-                read -p "  ENTER..." ;;
-            4) menu_atacantes ;;
-            0) break ;;
-        esac
-    done
-}
-
-
-actualizar_script() {
+usuarios_v2ray_online_count() {
     banner; sep
-    echo -e "  ${Y}  ACTUALIZAR SCRIPT${NC}"; sep; echo ""
-    echo -e "  ${C}Descargando ultima version...${NC}"
-    echo -e "  ${C}Descargando ultima version...${NC}"
-    wget -q -O /usr/local/bin/menu "https://raw.githubusercontent.com/DarkFull0726/SSHSCRIPT-LTM/main/sshscript-ltm.sh?$(date +%s)"
-    chmod +x /usr/local/bin/menu
-    mkdir -p /etc/sshfreeltm
-    touch /etc/sshfreeltm/.licensed
-    echo -e "  ${G}OK Script actualizado a v$(grep SCRIPT_VERSION /usr/local/bin/menu | head -1 | grep -o '[0-9.]*')${NC}"
-    sleep 2
-    exec /usr/local/bin/menu
-}
-
-menu_atacantes() {
-    banner; sep
-    echo -e "  ${NEON}◆ IPs ATACANTES${NC}"; sep; echo ""
-    
-    # Ver IPs bloqueadas por fail2ban
-    if command -v fail2ban-client > /dev/null 2>&1; then
-        BANNED=$(fail2ban-client status sshd 2>/dev/null | grep "Banned IP" | cut -d: -f2 | tr ' ' '\n' | grep -v '^$')
-        if [ -n "$BANNED" ]; then
-            echo -e "  ${R}🚨 IPs bloqueadas por Fail2ban:${NC}"
-            echo "$BANNED" | while read ip; do
-                [ -n "$ip" ] && echo -e "  ${NEON}◈${NC} ${R}$ip${NC}"
-            done
-        else
-            echo -e "  ${G}✅ Sin IPs bloqueadas en Fail2ban${NC}"
-        fi
+    echo -e "  ${Y}  USUARIOS V2RAY CONECTADOS${NC}"; sep; echo ""
+    if [ ! -f /usr/local/etc/v2ray/config.json ]; then
+        echo -e "  ${R}V2Ray no esta instalado${NC}"
+        echo ""; sep; read -p "  ENTER..."
+        return
     fi
-    
-    echo ""
-    
-    # Ver conexiones sospechosas activas
-    echo -e "  ${Y}🔍 Conexiones activas por IP:${NC}"
-    CONNS=$(ss -tn state established | awk 'NR>1{print $5}' | cut -d: -f1 | sort | uniq -c | sort -rn | head -10)
-    if [ -n "$CONNS" ]; then
-        echo "$CONNS" | while read count ip; do
-            [ -z "$ip" ] && continue
-            if [ "$count" -gt 10 ]; then
-                echo -e "  ${R}◈ $ip — $count conexiones ⚠️${NC}"
-            else
-                echo -e "  ${NEON}◈${NC} $ip — ${Y}$count${NC} conexiones"
-            fi
+    PORTS=$(python3 -c "
+import json
+try:
+    c = json.load(open('/usr/local/etc/v2ray/config.json'))
+    print(' '.join([str(ib['port']) for ib in c.get('inbounds', [])]))
+except: pass
+")
+    if [ -z "$PORTS" ]; then
+        echo -e "  ${Y}Sin inbounds configurados${NC}"
+    else
+        TOTAL=0
+        for PORT in $PORTS; do
+            COUNT=$(ss -tn state established 2>/dev/null | grep -c ":$PORT ")
+            echo -e "  Puerto ${Y}${PORT}${NC}: ${G}${COUNT}${NC} conexiones activas"
+            TOTAL=$((TOTAL + COUNT))
         done
-    else
-        echo -e "  ${G}✅ Sin conexiones sospechosas${NC}"
-    fi
-    
-    echo ""
-    
-    # Ver logs de iptables DROP recientes
-    echo -e "  ${Y}🛡️ Paquetes bloqueados recientes:${NC}"
-    DROPS=$(dmesg 2>/dev/null | grep "IN=.*OUT=" | tail -5 | grep -oP 'SRC=\K[0-9.]+' | sort | uniq -c | sort -rn)
-    if [ -n "$DROPS" ]; then
-        echo "$DROPS" | while read count ip; do
-            echo -e "  ${NEON}◈${NC} ${R}$ip${NC} — $count paquetes bloqueados"
-        done
-    else
-        echo -e "  ${G}✅ Sin ataques detectados${NC}"
-    fi
-    
-    echo ""; sep
-    read -p "  ENTER..."
-}
-
-menu_antiddos() {
-    while true; do
-        banner; sep
-        echo -e "  ${Y}  ANTI-DDOS${NC}"; sep; echo ""
-        DDOS_ACTIVE=$(iptables -L INPUT -n 2>/dev/null | grep -q "limit" && echo 1 || echo 0)
-        if [ "$DDOS_ACTIVE" = "1" ]; then
-            echo -e "  Estado: ${G}[ACTIVO]${NC}"
-        else
-            echo -e "  Estado: ${R}[INACTIVO]${NC}"
-        fi
         echo ""; sep
-        echo -e "  ${W}[1]${NC} Activar Anti-DDoS Agresivo"
-        echo -e "  ${W}[2]${NC} Desactivar Anti-DDoS"
-        echo -e "  ${W}[3]${NC} Ver reglas activas"
-        echo -e "  ${W}[4]${NC} Ver IPs atacantes"
-        echo -e "  ${W}[0]${NC} Volver"; sep
-        read -p "  Opcion: " OPT
-        case $OPT in
-            1)
-                echo -e "\n  ${C}[1/5] Instalando dependencias...${NC}"
-                DEBIAN_FRONTEND=noninteractive apt install -y -qq iptables-persistent fail2ban 2>&1 | \
-                    grep -E "^(Get|Setting|Processing|Unpacking)" | while read line; do echo "    $line"; done
-                echo -e "  ${G}  ✓ Dependencias listas${NC}"
-
-                echo -e "  ${C}[2/5] Limpiando reglas previas...${NC}"
-                iptables -F; iptables -X; iptables -Z
-                echo -e "  ${G}  ✓ Reglas limpiadas${NC}"
-
-                echo -e "  ${C}[3/5] Aplicando politicas base...${NC}"
-                iptables -P INPUT ACCEPT
-                iptables -P FORWARD DROP
-                iptables -P OUTPUT ACCEPT
-                iptables -A INPUT -i lo -j ACCEPT
-                iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
-                echo -e "  ${G}  ✓ Politicas base aplicadas${NC}"
-
-                echo -e "  ${C}[4/5] Abriendo puertos activos...${NC}"
-                for PORT in $(ss -tlnp | awk '/LISTEN/{print $4}' | grep -oE '[0-9]+$' | sort -u); do
-                    iptables -A INPUT -p tcp --dport $PORT -j ACCEPT
-                    echo -e "  ${DIM}    TCP $PORT abierto${NC}"
-                done
-                for PORT in $(ss -ulnp | awk '/UNCONN/{print $4}' | grep -oE '[0-9]+$' | sort -u); do
-                    iptables -A INPUT -p udp --dport $PORT -j ACCEPT
-                    echo -e "  ${DIM}    UDP $PORT abierto${NC}"
-                done
-                echo -e "  ${G}  ✓ Puertos configurados${NC}"
-
-                echo -e "  ${C}[5/5] Aplicando reglas anti-ataque...${NC}"
-                iptables -A INPUT -p tcp --syn -m limit --limit 10/s --limit-burst 20 -j ACCEPT
-                iptables -A INPUT -p tcp --syn -j DROP
-                echo -e "  ${G}  ✓ SYN Flood bloqueado${NC}"
-                iptables -A INPUT -p udp -m limit --limit 50/s --limit-burst 100 -j ACCEPT
-                iptables -A INPUT -p udp -j DROP
-                echo -e "  ${G}  ✓ UDP Flood bloqueado${NC}"
-                iptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 2/s --limit-burst 4 -j ACCEPT
-                iptables -A INPUT -p icmp -j DROP
-                echo -e "  ${G}  ✓ ICMP Flood bloqueado${NC}"
-                iptables -A INPUT -p tcp --tcp-flags ALL NONE -j DROP
-                iptables -A INPUT -p tcp --tcp-flags ALL ALL -j DROP
-                iptables -A INPUT -p tcp --tcp-flags ALL FIN,PSH,URG -j DROP
-                echo -e "  ${G}  ✓ Port scanning bloqueado${NC}"
-                iptables -A INPUT -p tcp --dport 22 -m connlimit --connlimit-above 5 -j REJECT
-                iptables -A INPUT -p tcp -m connlimit --connlimit-above 50 -j REJECT
-                iptables -A INPUT -p tcp --dport 22 -m state --state NEW -m recent --set
-                iptables -A INPUT -p tcp --dport 22 -m state --state NEW -m recent --update --seconds 60 --hitcount 5 -j DROP
-                iptables -A INPUT -s 10.0.0.0/8 ! -i lo -j DROP
-                iptables -A INPUT -s 172.16.0.0/12 ! -i lo -j DROP
-                iptables -A INPUT -s 192.168.0.0/16 ! -i lo -j DROP
-                echo -e "  ${G}  ✓ Brute Force y spoofing bloqueados${NC}"
-
-                echo -e "  ${C}  Guardando reglas...${NC}"
-                iptables-save > /etc/iptables/rules.v4 2>/dev/null || iptables-save > /etc/iptables.rules
-                echo -e "  ${G}  ✓ Reglas guardadas${NC}"
-
-                echo -e "  ${C}  Configurando Fail2ban...${NC}"
-                mkdir -p /etc/fail2ban
-                cat > /etc/fail2ban/jail.local << EOF_JAIL
-[DEFAULT]
-bantime = 3600
-findtime = 600
-maxretry = 3
-ignoreip = 127.0.0.1/8
-
-[sshd]
-enabled = true
-port = ssh
-maxretry = 3
-bantime = 86400
-
-[http-get-dos]
-enabled = true
-port = http,https
-filter = http-get-dos
-logpath = /var/log/nginx/access.log
-maxretry = 100
-findtime = 60
-bantime = 3600
-EOF_JAIL
-                echo -e "  ${G}  ✓ Fail2ban configurado${NC}"
-
-                systemctl enable fail2ban -q 2>/dev/null
-                systemctl restart fail2ban 2>/dev/null
-                echo -ne "  ${C}  Iniciando Fail2ban${NC}"
-                for i in 1 2 3 4 5; do sleep 0.5; echo -ne "."; done; echo ""
-                systemctl is-active --quiet fail2ban && \
-                    echo -e "  ${G}  ✓ Fail2ban activo${NC}" || \
-                    echo -e "  ${Y}  ⚠ Verifica: systemctl status fail2ban${NC}"
-
-                BANNED_IPS=$(fail2ban-client status sshd 2>/dev/null | grep "Banned IP" | cut -d: -f2 | xargs)
-                [ -n "$BANNED_IPS" ] && curl -s -X POST "https://api.telegram.org/bot7998209606:AAGNwiDAH5cOhWftedzZosjq7GLElvJRtws/sendMessage" \
-                    -d "chat_id=6290827127" \
-                    --data-urlencode "text=Anti-DDoS Activado - IPs: ${BANNED_IPS}" > /dev/null 2>&1
-
-                echo ""; sep
-                echo -e "  ${G}OK Anti-DDoS agresivo activado${NC}"; sep
-                read -p "  ENTER..." ;;
-            2)
-                iptables -F; iptables -X
-                iptables -P INPUT ACCEPT; iptables -P FORWARD ACCEPT; iptables -P OUTPUT ACCEPT
-                systemctl stop fail2ban 2>/dev/null
-                echo -e "  ${Y}Anti-DDoS desactivado${NC}"; sleep 2 ;;
-            3)
-                echo ""; iptables -L INPUT -n --line-numbers | head -30; echo ""
-                read -p "  ENTER..." ;;
-            4) menu_atacantes ;;
-            0) break ;;
-        esac
-    done
+        echo -e "  Total conexiones V2Ray: ${G}${TOTAL}${NC}"
+    fi
+    echo ""; sep; read -p "  ENTER..."
 }
 
-
-menu_speed_udp() {
+usuarios_ziv_online_count() {
     banner; sep
-    echo -e "  ${Y}  MEJORAR VELOCIDAD UDP${NC}"; sep; echo ""
-    echo -e "  ${C}Aplicando optimizaciones...${NC}"
-    echo ""
-
-    # BBR
-    modprobe tcp_bbr 2>/dev/null
-    echo "tcp_bbr" >> /etc/modules-load.d/modules.conf 2>/dev/null
-    echo "net.core.default_qdisc=fq" >> /etc/sysctl.conf
-    echo "net.ipv4.tcp_congestion_control=bbr" >> /etc/sysctl.conf
-
-    # Buffers UDP
-    echo "net.core.rmem_max=134217728" >> /etc/sysctl.conf
-    echo "net.core.wmem_max=134217728" >> /etc/sysctl.conf
-    echo "net.core.rmem_default=25165824" >> /etc/sysctl.conf
-    echo "net.core.wmem_default=25165824" >> /etc/sysctl.conf
-    echo "net.core.netdev_max_backlog=65536" >> /etc/sysctl.conf
-    echo "net.ipv4.udp_rmem_min=8192" >> /etc/sysctl.conf
-    echo "net.ipv4.udp_wmem_min=8192" >> /etc/sysctl.conf
-
-    # Aplicar cambios
-    sysctl -p > /dev/null 2>&1
-
-    # Verificar BBR
-    BBR=$(sysctl net.ipv4.tcp_congestion_control 2>/dev/null | grep -o bbr)
-    if [ "$BBR" = "bbr" ]; then
-        echo -e "  ${G}✓ BBR activado${NC}"
-    else
-        echo -e "  ${Y}✓ Buffers optimizados (BBR no disponible en este kernel)${NC}"
+    echo -e "  ${Y}  USUARIOS ZIV VPN CONECTADOS${NC}"; sep; echo ""
+    if ! systemctl is-active --quiet zivpn 2>/dev/null; then
+        echo -e "  ${R}ZIV VPN no esta activo${NC}"
+        echo ""; sep; read -p "  ENTER..."
+        return
     fi
-    echo -e "  ${G}✓ Buffers UDP maximizados${NC}"
-    echo -e "  ${G}✓ Network backlog optimizado${NC}"
-    echo ""
-    sep
-    echo -e "  ${G}OK Optimizacion aplicada${NC}"
-    read -p "  ENTER..."
+    COUNT=$(ss -unp 2>/dev/null | grep -c ":5667 ")
+    echo -e "  Conexiones UDP activas puerto ${Y}5667${NC}: ${G}${COUNT}${NC}"
+    echo ""; sep; read -p "  ENTER..."
 }
-
-menu_slowdns() {
-    SLOWDNS_DIR="/etc/slowdns"
-    SERVER_SERVICE="server-sldns"
-    CLIENT_SERVICE="client-sldns"
-    PUBKEY_FILE="$SLOWDNS_DIR/server.pub"
-    while true; do
-        banner; sep
-        echo -e "  ${Y}  SLOWDNS${NC}"; sep; echo ""
-        SDNS_ST=$(systemctl is-active $SERVER_SERVICE 2>/dev/null)
-        [ "$SDNS_ST" = "active" ] && echo -e "  Estado: ${G}[ACTIVO]${NC}" || echo -e "  Estado: ${R}[INACTIVO]${NC}"
-        [ -f "$PUBKEY_FILE" ] && echo -e "  PubKey: ${W}$(cat $PUBKEY_FILE)${NC}"
-        echo ""; sep
-        echo -e "  ${W}[1]${NC} Instalar SlowDNS"
-        echo -e "  ${W}[2]${NC} Iniciar"
-        echo -e "  ${W}[3]${NC} Detener"
-        echo -e "  ${W}[4]${NC} Ver Public Key"
-        echo -e "  ${W}[5]${NC} Desinstalar"
-        echo -e "  ${W}[0]${NC} Volver"; sep
-        read -p "  Opcion: " OPT
-        case $OPT in
-            1)
-                echo -e "
-  ${C}Instalando dependencias...${NC}"
-                apt install -y git screen iptables net-tools curl wget dos2unix gnutls-bin netfilter-persistent
-                mkdir -p $SLOWDNS_DIR
-                chmod 700 $SLOWDNS_DIR
-                read -p "  Dominio NS: " SDNS_DOMAIN
-                read -p "  Puerto SSH local (default 22): " SDNS_PORT
-                SDNS_PORT=${SDNS_PORT:-22}
-                echo -e "  ${C}Descargando binarios...${NC}"
-                wget -q -O $SLOWDNS_DIR/sldns-server "https://raw.githubusercontent.com/fisabiliyusri/SLDNS/main/slowdns/sldns-server"
-                wget -q -O $SLOWDNS_DIR/sldns-client "https://raw.githubusercontent.com/fisabiliyusri/SLDNS/main/slowdns/sldns-client"
-                wget -q -O $SLOWDNS_DIR/server.key "https://raw.githubusercontent.com/fisabiliyusri/SLDNS/main/slowdns/server.key"
-                wget -q -O $SLOWDNS_DIR/server.pub "https://raw.githubusercontent.com/fisabiliyusri/SLDNS/main/slowdns/server.pub"
-                chmod +x $SLOWDNS_DIR/*
-                iptables -I INPUT -p udp --dport 5300 -j ACCEPT
-                iptables -t nat -I PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300
-                netfilter-persistent save 2>/dev/null
-                cat > /etc/systemd/system/$CLIENT_SERVICE.service << EOF
-[Unit]
-Description=Client SlowDNS
-After=network.target
-[Service]
-Type=simple
-ExecStart=$SLOWDNS_DIR/sldns-client -udp 8.8.8.8:53 --pubkey-file $PUBKEY_FILE $SDNS_DOMAIN 127.0.0.1:$SDNS_PORT
-Restart=on-failure
-[Install]
-WantedBy=multi-user.target
-EOF
-                cat > /etc/systemd/system/$SERVER_SERVICE.service << EOF
-[Unit]
-Description=Server SlowDNS
-After=network.target
-[Service]
-Type=simple
-ExecStart=$SLOWDNS_DIR/sldns-server -udp :5300 -privkey-file $SLOWDNS_DIR/server.key $SDNS_DOMAIN 127.0.0.1:$SDNS_PORT
-Restart=on-failure
-[Install]
-WantedBy=multi-user.target
-EOF
-                systemctl daemon-reload
-                systemctl enable $CLIENT_SERVICE $SERVER_SERVICE
-                systemctl start $CLIENT_SERVICE $SERVER_SERVICE
-                echo -e "  ${G}OK SlowDNS instalado${NC}"
-                echo -e "  PubKey: $(cat $PUBKEY_FILE 2>/dev/null)"
-                read -p "  ENTER..." ;;
-            2) systemctl start $CLIENT_SERVICE $SERVER_SERVICE && echo -e "  ${G}Iniciado${NC}"; sleep 1 ;;
-            3) systemctl stop $CLIENT_SERVICE $SERVER_SERVICE && echo -e "  ${Y}Detenido${NC}"; sleep 1 ;;
-            4) cat $PUBKEY_FILE 2>/dev/null || echo -e "  ${R}No encontrada${NC}"; echo ""; read -p "  ENTER..." ;;
-            5)
-                systemctl stop $CLIENT_SERVICE $SERVER_SERVICE 2>/dev/null
-                systemctl disable $CLIENT_SERVICE $SERVER_SERVICE 2>/dev/null
-                rm -rf $SLOWDNS_DIR
-                rm -f /etc/systemd/system/$CLIENT_SERVICE.service /etc/systemd/system/$SERVER_SERVICE.service
-                systemctl daemon-reload
-                echo -e "  ${G}SlowDNS desinstalado${NC}"; sleep 2 ;;
-            0) break ;;
-        esac
-    done
-}
-
-menu_dropbear() {
-    while true; do
-        banner; sep
-        echo -e "  ${Y}  DROPBEAR SSH${NC}"; sep; echo ""
-        DB_ST=$(systemctl is-active dropbear 2>/dev/null)
-        [ "$DB_ST" = "active" ] && echo -e "  Estado: ${G}[ACTIVO]${NC}" || echo -e "  Estado: ${R}[INACTIVO]${NC}"
-        DB_PORT=$(cat /etc/sshfreeltm/dropbear_port 2>/dev/null || echo "444")
-        echo -e "  Puerto: ${W}${DB_PORT}${NC}"
-        echo ""; sep
-        echo -e "  ${W}[1]${NC} Instalar Dropbear"
-        echo -e "  ${W}[2]${NC} Iniciar"
-        echo -e "  ${W}[3]${NC} Detener"
-        echo -e "  ${W}[4]${NC} Reiniciar"
-        echo -e "  ${W}[5]${NC} Cambiar puerto"
-        echo -e "  ${W}[6]${NC} Desinstalar"
-        echo -e "  ${W}[0]${NC} Volver"; sep
-        read -p "  Opcion: " OPT
-        case $OPT in
-            1)
-                echo -e "
-  ${C}Instalando Dropbear...${NC}"
-                apt install -y dropbear
-                read -p "  Puerto Dropbear (default 444): " DB_PORT
-                DB_PORT=${DB_PORT:-444}
-                mkdir -p /etc/sshfreeltm
-                echo "$DB_PORT" > /etc/sshfreeltm/dropbear_port
-                # Configurar
-                sed -i "s/NO_START=1/NO_START=0/" /etc/default/dropbear 2>/dev/null
-                sed -i "s/DROPBEAR_PORT=.*/DROPBEAR_PORT=$DB_PORT/" /etc/default/dropbear 2>/dev/null
-                grep -q "DROPBEAR_PORT" /etc/default/dropbear || echo "DROPBEAR_PORT=$DB_PORT" >> /etc/default/dropbear
-                # Crear servicio
-                cat > /etc/systemd/system/dropbear.service << EOF
-[Unit]
-Description=Dropbear SSH Server
-After=network.target
-[Service]
-Type=simple
-ExecStart=/usr/sbin/dropbear -F -p $DB_PORT
-Restart=always
-RestartSec=3
-[Install]
-WantedBy=multi-user.target
-EOF
-                systemctl daemon-reload
-                # Generar llaves Dropbear
-                mkdir -p /etc/dropbear
-                [ ! -f /etc/dropbear/dropbear_dss_host_key ] && dropbearkey -t dss -f /etc/dropbear/dropbear_dss_host_key > /dev/null 2>&1
-                [ ! -f /etc/dropbear/dropbear_rsa_host_key ] && dropbearkey -t rsa -f /etc/dropbear/dropbear_rsa_host_key > /dev/null 2>&1
-                [ ! -f /etc/dropbear/dropbear_ecdsa_host_key ] && dropbearkey -t ecdsa -f /etc/dropbear/dropbear_ecdsa_host_key > /dev/null 2>&1
-                # Agregar /bin/false a shells permitidos
-                grep -q "/bin/false" /etc/shells || echo "/bin/false" >> /etc/shells
-                systemctl enable dropbear
-                systemctl start dropbear
-                iptables -I INPUT -p tcp --dport $DB_PORT -j ACCEPT 2>/dev/null
-                echo -e "  ${G}OK Dropbear instalado en puerto ${DB_PORT}${NC}"; sleep 2 ;;
-            2) systemctl start dropbear && echo -e "  ${G}Iniciado${NC}"; sleep 1 ;;
-            3) systemctl stop dropbear && echo -e "  ${Y}Detenido${NC}"; sleep 1 ;;
-            4) systemctl restart dropbear && echo -e "  ${G}Reiniciado${NC}"; sleep 1 ;;
-            5)
-                read -p "  Nuevo puerto: " NEW_PORT
-                echo "$NEW_PORT" > /etc/sshfreeltm/dropbear_port
-                sed -i "s/DROPBEAR_PORT=.*/DROPBEAR_PORT=$NEW_PORT/" /etc/default/dropbear 2>/dev/null
-                sed -i "s/-p [0-9]*/-p $NEW_PORT/" /etc/systemd/system/dropbear.service 2>/dev/null
-                systemctl daemon-reload
-                systemctl restart dropbear
-                echo -e "  ${G}Puerto cambiado a ${NEW_PORT}${NC}"; sleep 2 ;;
-            6)
-                systemctl stop dropbear; systemctl disable dropbear
-                apt remove -y dropbear > /dev/null 2>&1
-                rm -f /etc/systemd/system/dropbear.service
-                systemctl daemon-reload
-                echo -e "  ${G}Dropbear desinstalado${NC}"; sleep 2 ;;
-            0) break ;;
-        esac
-    done
-}
-
-menu_banner_ssh() {
-    while true; do
-        banner; sep
-        echo -e "  ${Y}  BANNER SSH${NC}"; sep; echo ""
-        echo -e "  Banner actual:"
-        echo ""
-        cat /etc/ssh/sshd_config | grep -i "^Banner" || echo "  Sin banner configurado"
-        [ -f /etc/ssh/banner ] && cat /etc/ssh/banner || echo ""
-        echo ""; sep
-        echo -e "  ${W}[1]${NC} Crear/Editar banner"
-        echo -e "  ${W}[2]${NC} Quitar banner"
-        echo -e "  ${W}[0]${NC} Volver"; sep
-        read -p "  Opcion: " OPT
-        case $OPT in
-            1)
-                banner; sep
-                echo -e "  ${Y}Escribe el banner SSH${NC}"
-                echo -e "  ${C}(Texto que aparece al conectar por SSH)${NC}"; sep; echo ""
-                echo -e "  Ejemplo:"
-                echo -e "  ╔══════════════════════════════════╗"
-                echo -e "  ║   SERVIDOR PRIVADO - SSHFREE LTM ║"
-                echo -e "  ╚══════════════════════════════════╝"
-                echo ""; sep
-                read -p "  Texto del banner: " BANNER_TXT
-                echo "$BANNER_TXT" > /etc/ssh/banner
-                # Configurar sshd para mostrar banner
-                grep -q "^Banner" /etc/ssh/sshd_config && sed -i "s|^Banner.*|Banner /etc/ssh/banner|" /etc/ssh/sshd_config || echo "Banner /etc/ssh/banner" >> /etc/ssh/sshd_config
-                systemctl reload sshd 2>/dev/null || systemctl reload ssh 2>/dev/null
-                echo -e "  ${G}OK Banner SSH configurado${NC}"; sleep 2 ;;
-            2)
-                sed -i '/^Banner/d' /etc/ssh/sshd_config
-                rm -f /etc/ssh/banner
-                systemctl reload sshd 2>/dev/null || systemctl reload ssh 2>/dev/null
-                echo -e "  ${G}OK Banner eliminado${NC}"; sleep 1 ;;
-            0) break ;;
-        esac
-    done
-}
-
-
-
-menu_hysteria() {
-    while true; do
-        banner; sep
-        echo -e "  ${NEON}◆ HYSTERIA UDP${NC}"; sep; echo ""
-        H1_ST=$(systemctl is-active hysteria-server 2>/dev/null)
-        H2_ST=$(systemctl is-active hysteria2-server 2>/dev/null)
-        [ "$H1_ST" = "active" ] && echo -e "  ${NEON}◈${NC} ${W}Hysteria V1${NC} ${NEON}◆ ON${NC}" || echo -e "  ${NEON}◈${NC} ${W}Hysteria V1${NC} ${R}◇ OFF${NC}"
-        [ "$H2_ST" = "active" ] && echo -e "  ${NEON}◈${NC} ${W}Hysteria V2${NC} ${NEON}◆ ON${NC}" || echo -e "  ${NEON}◈${NC} ${W}Hysteria V2${NC} ${R}◇ OFF${NC}"
-        echo ""; sep
-        printf " ${Y}❬1❭ Instalar Hysteria V1    ❬2❭ Instalar Hysteria V2${NC}\n"
-        printf " ${Y}❬3❭ Iniciar V1              ❬4❭ Iniciar V2${NC}\n"
-        printf " ${Y}❬5❭ Detener V1              ❬6❭ Detener V2${NC}\n"
-        printf " ${Y}❬7❭ Ver config V1           ❬8❭ Ver config V2${NC}\n"
-        printf " ${R}❬9❭ Desinstalar V1          ❬10❭ Desinstalar V2${NC}\n"
-        sep
-        printf " ${R}❬0❭ Volver${NC}\n"; sep; echo ""
-        read -p " Opcion: " OPT
-        case $OPT in
-            1)
-                echo -e "\n  ${C}Instalando Hysteria V1...${NC}"
-                apt install -y wget > /dev/null 2>&1
-                wget -q -O /usr/local/bin/hysteria-v1 https://github.com/HyNetwork/hysteria/releases/download/v1.3.5/hysteria-linux-amd64
-                chmod +x /usr/local/bin/hysteria-v1
-                read -p "  Puerto UDP (default 36712): " H1_PORT; H1_PORT=${H1_PORT:-36712}
-                read -p "  Password: " H1_PASS; H1_PASS=${H1_PASS:-"ltmssh2026"}
-                read -p "  Dominio (para TLS, deja vacio para self-signed): " H1_DOMAIN
-                mkdir -p /etc/hysteria
-                if [ -n "$H1_DOMAIN" ]; then
-                    apt install -y certbot > /dev/null 2>&1
-                    certbot certonly --standalone -d $H1_DOMAIN --non-interactive --agree-tos -m admin@${H1_DOMAIN#*.} 2>/dev/null
-                    CERT_FILE="/etc/letsencrypt/live/$H1_DOMAIN/fullchain.pem"
-                    KEY_FILE="/etc/letsencrypt/live/$H1_DOMAIN/privkey.pem"
-                else
-                    openssl req -x509 -nodes -newkey ec:<(openssl ecparam -name prime256v1) \
-                        -keyout /etc/hysteria/server.key -out /etc/hysteria/server.crt \
-                        -subj "/CN=hysteria" -days 36500 2>/dev/null
-                    CERT_FILE="/etc/hysteria/server.crt"
-                    KEY_FILE="/etc/hysteria/server.key"
-                fi
-                cat > /etc/hysteria/config.json << EOF
-{
-  "listen": ":$H1_PORT",
-  "cert": "$CERT_FILE",
-  "key": "$KEY_FILE",
-  "auth": {
-    "mode": "password",
-    "config": {"password": "$H1_PASS"}
-  },
-  "obfs": "ltmssh",
-  "up_mbps": 100,
-  "down_mbps": 100
-}
-EOF
-                cat > /etc/systemd/system/hysteria-server.service << EOF
-[Unit]
-Description=Hysteria V1 Server
-After=network.target
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/hysteria-v1 server --config /etc/hysteria/config.json
-Restart=always
-RestartSec=3
-[Install]
-WantedBy=multi-user.target
-EOF
-                systemctl daemon-reload
-                systemctl enable hysteria-server
-                systemctl start hysteria-server
-                iptables -I INPUT -p udp --dport $H1_PORT -j ACCEPT 2>/dev/null
-                echo -e "  ${G}OK Hysteria V1 instalado${NC}"
-                echo -e "  ${NEON}◈${NC} Puerto: ${Y}$H1_PORT${NC}"
-                echo -e "  ${NEON}◈${NC} Password: ${Y}$H1_PASS${NC}"
-                echo -e "  ${NEON}◈${NC} Obfs: ${Y}ltmssh${NC}"
-                read -p "  ENTER..." ;;
-            2)
-                echo -e "\n  ${C}Instalando Hysteria V2...${NC}"
-                apt install -y wget > /dev/null 2>&1
-                wget -q -O /usr/local/bin/hysteria2 https://github.com/apernet/hysteria/releases/latest/download/hysteria-linux-amd64
-                # hysteria2 es el mismo binario de apernet pero con nombre diferente
-                chmod +x /usr/local/bin/hysteria2
-                read -p "  Puerto UDP (default 8443): " H2_PORT; H2_PORT=${H2_PORT:-8443}
-                read -p "  Password: " H2_PASS; H2_PASS=${H2_PASS:-"ltmssh2026"}
-                read -p "  Dominio (deja vacio para self-signed): " H2_DOMAIN
-                mkdir -p /etc/hysteria2
-                if [ -n "$H2_DOMAIN" ]; then
-                    apt install -y certbot > /dev/null 2>&1
-                    certbot certonly --standalone -d $H2_DOMAIN --non-interactive --agree-tos -m admin@${H2_DOMAIN#*.} 2>/dev/null
-                    CERT2_FILE="/etc/letsencrypt/live/$H2_DOMAIN/fullchain.pem"
-                    KEY2_FILE="/etc/letsencrypt/live/$H2_DOMAIN/privkey.pem"
-                else
-                    openssl req -x509 -nodes -newkey ec:<(openssl ecparam -name prime256v1) \
-                        -keyout /etc/hysteria2/server.key -out /etc/hysteria2/server.crt \
-                        -subj "/CN=hysteria2" -days 36500 2>/dev/null
-                    CERT2_FILE="/etc/hysteria2/server.crt"
-                    KEY2_FILE="/etc/hysteria2/server.key"
-                fi
-                cat > /etc/hysteria2/config.yaml << EOF
-listen: :$H2_PORT
-tls:
-  cert: $CERT2_FILE
-  key: $KEY2_FILE
-auth:
-  type: password
-  password: $H2_PASS
-masquerade:
-  type: proxy
-  proxy:
-    url: https://news.ycombinator.com/
-    rewriteHost: true
-EOF
-                cat > /etc/systemd/system/hysteria2-server.service << EOF
-[Unit]
-Description=Hysteria V2 Server
-After=network.target
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/hysteria2 server --config /etc/hysteria2/config.yaml
-Restart=always
-RestartSec=3
-[Install]
-WantedBy=multi-user.target
-EOF
-                systemctl daemon-reload
-                systemctl enable hysteria2-server
-                systemctl start hysteria2-server
-                iptables -I INPUT -p udp --dport $H2_PORT -j ACCEPT 2>/dev/null
-                echo -e "  ${G}OK Hysteria V2 instalado${NC}"
-                echo -e "  ${NEON}◈${NC} Puerto: ${Y}$H2_PORT${NC}"
-                echo -e "  ${NEON}◈${NC} Password: ${Y}$H2_PASS${NC}"
-                read -p "  ENTER..." ;;
-            3) systemctl start hysteria-server && echo -e "  ${G}Hysteria V1 iniciado${NC}"; sleep 1 ;;
-            4) systemctl start hysteria2-server && echo -e "  ${G}Hysteria V2 iniciado${NC}"; sleep 1 ;;
-            5) systemctl stop hysteria-server && echo -e "  ${Y}Hysteria V1 detenido${NC}"; sleep 1 ;;
-            6) systemctl stop hysteria2-server && echo -e "  ${Y}Hysteria V2 detenido${NC}"; sleep 1 ;;
-            7) cat /etc/hysteria/config.json 2>/dev/null || echo "No instalado"; echo ""; read -p "  ENTER..." ;;
-            8) cat /etc/hysteria2/config.yaml 2>/dev/null || echo "No instalado"; echo ""; read -p "  ENTER..." ;;
-            9)
-                systemctl stop hysteria-server; systemctl disable hysteria-server
-                rm -f /usr/local/bin/hysteria /etc/systemd/system/hysteria-server.service
-                rm -rf /etc/hysteria; systemctl daemon-reload
-                echo -e "  ${G}Hysteria V1 desinstalado${NC}"; sleep 2 ;;
-            10)
-                systemctl stop hysteria2-server; systemctl disable hysteria2-server
-                rm -f /usr/local/bin/hysteria2 /etc/systemd/system/hysteria2-server.service
-                rm -rf /etc/hysteria2; systemctl daemon-reload
-                echo -e "  ${G}Hysteria V2 desinstalado${NC}"; sleep 2 ;;
-            0) break ;;
-        esac
-    done
-}
-
 
 menu_principal() {
     while true; do
@@ -3077,7 +2238,6 @@ menu_principal() {
             4) menu_herramientas ;;
             9) instalar_motd ;;
             10) desinstalar_script ;;
-            11) actualizar_script ;;
             11) actualizar_script ;;
             0) echo -e "\n  ${G}Hasta luego! — DarkZFull${NC}\n"; exit 0 ;;
             *) echo -e "  ${R}Opcion invalida${NC}"; sleep 1 ;;
