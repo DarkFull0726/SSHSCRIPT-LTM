@@ -1722,7 +1722,6 @@ menu_udp_hysteria_mod() {
     INSTALL_SCRIPT="$HUDP_DIR/install_udp_ltm.sh"
     mkdir -p "$HUDP_DIR"
 
-    # Crear el instalador embebido si no existe (sin depender de repos externos)
     if [ ! -f "$INSTALL_SCRIPT" ]; then
         cat > "$INSTALL_SCRIPT" << 'INSTALLEOF'
 #!/usr/bin/env bash
@@ -1732,9 +1731,9 @@ PROTOCOL="udp"
 UDP_PORT="${LTM_PORT:-:36712}"
 OBFS="${LTM_OBFS:-LTM}"
 PASSWORD="${LTM_PASSWORD:-ltm2026}"
-EXECUTABLE_INSTALL_PATH="/usr/local/bin/hysteria"
+EXECUTABLE_INSTALL_PATH="/usr/local/bin/hysteria-ltm-bin"
 SYSTEMD_SERVICES_DIR="/etc/systemd/system"
-CONFIG_DIR="/etc/hysteria"
+CONFIG_DIR="/etc/hysteria-ltm"
 USER_DB="$CONFIG_DIR/udpusers.db"
 CONFIG_FILE="$CONFIG_DIR/config.json"
 mkdir -p "$CONFIG_DIR"
@@ -1756,6 +1755,10 @@ obtener_usuarios() {
 
 configurar_db() {
     sqlite3 "$USER_DB" "CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, password TEXT NOT NULL);"
+    local existe=$(sqlite3 "$USER_DB" "SELECT username FROM users WHERE username='default';")
+    if [ -z "$existe" ]; then
+        sqlite3 "$USER_DB" "INSERT INTO users (username, password) VALUES ('default', '$PASSWORD');"
+    fi
 }
 
 generar_config() {
@@ -1768,7 +1771,9 @@ generar_config() {
   "protocol": "$PROTOCOL",
   "cert": "$CONFIG_DIR/hysteria.server.crt",
   "key": "$CONFIG_DIR/hysteria.server.key",
+  "up": "100 Mbps",
   "up_mbps": 100,
+  "down": "100 Mbps",
   "down_mbps": 100,
   "disable_udp": false,
   "insecure": true,
@@ -1790,7 +1795,7 @@ generar_ssl() {
     openssl req -newkey rsa:2048 -nodes -keyout "$CONFIG_DIR/hysteria.server.key" \
         -subj "/C=US/ST=LTM/L=LTM/O=LTM VPN/CN=$DOMAIN" \
         -out "$CONFIG_DIR/hysteria.server.csr" 2>/dev/null
-    openssl x509 -req -extfile <(printf "subjectAltName=DNS:$DOMAIN") -days 3650 \
+    openssl x509 -req -extfile <(printf "subjectAltName=DNS:$DOMAIN,DNS:$DOMAIN") -days 3650 \
         -in "$CONFIG_DIR/hysteria.server.csr" -CA "$CONFIG_DIR/hysteria.ca.crt" \
         -CAkey "$CONFIG_DIR/hysteria.ca.key" -CAcreateserial \
         -out "$CONFIG_DIR/hysteria.server.crt" 2>/dev/null
@@ -1820,8 +1825,29 @@ EOF
     systemctl daemon-reload
 }
 
-abrir_puerto() {
+# Aqui esta la parte que realmente permite conectar: redirige el rango de
+# puertos 10000:65000 hacia el puerto real de Hysteria via NAT.
+configurar_red() {
     PORT_NUM=$(echo "$UDP_PORT" | tr -d ':')
+    IFACE=$(ip -4 route ls | grep default | grep -Po '(?<=dev )(\S+)' | head -1)
+
+    DEBIAN_FRONTEND=noninteractive apt install -y iptables-persistent > /dev/null 2>&1
+
+    iptables -t nat -A PREROUTING -i "$IFACE" -p udp --dport 10000:65000 -j DNAT --to-destination :"$PORT_NUM" 2>/dev/null || true
+    ip6tables -t nat -A PREROUTING -i "$IFACE" -p udp --dport 10000:65000 -j DNAT --to-destination :"$PORT_NUM" 2>/dev/null || true
+
+    sysctl net.ipv4.conf.all.rp_filter=0 > /dev/null 2>&1
+    sysctl net.ipv4.conf."$IFACE".rp_filter=0 > /dev/null 2>&1
+
+    grep -q "^net.ipv4.ip_forward" /etc/sysctl.conf || echo "net.ipv4.ip_forward = 1" >> /etc/sysctl.conf
+    grep -q "^net.ipv4.conf.all.rp_filter" /etc/sysctl.conf || echo "net.ipv4.conf.all.rp_filter=0" >> /etc/sysctl.conf
+    grep -q "^net.ipv4.conf.$IFACE.rp_filter" /etc/sysctl.conf || echo "net.ipv4.conf.$IFACE.rp_filter=0" >> /etc/sysctl.conf
+    sysctl -p > /dev/null 2>&1
+
+    mkdir -p /etc/iptables
+    iptables-save > /etc/iptables/rules.v4 2>/dev/null || true
+    ip6tables-save > /etc/iptables/rules.v6 2>/dev/null || true
+
     iptables -I INPUT -p udp --dport "$PORT_NUM" -j ACCEPT 2>/dev/null || true
 }
 
@@ -1832,7 +1858,7 @@ case "$1" in
         generar_ssl
         generar_config
         instalar_systemd
-        abrir_puerto
+        configurar_red
         systemctl enable hysteria-ltm > /dev/null 2>&1
         systemctl restart hysteria-ltm
         ;;
@@ -1850,11 +1876,12 @@ INSTALLEOF
         echo -e "  ${NEON}◆ UDP HYSTERIA LTM${NC}"; sep; echo ""
         HM_ST=$(systemctl is-active hysteria-ltm 2>/dev/null)
         [ "$HM_ST" = "active" ] && echo -e "  ${NEON}◈${NC} ${W}Estado${NC} ${NEON}◆ ON${NC}" || echo -e "  ${NEON}◈${NC} ${W}Estado${NC} ${R}◇ OFF${NC}"
-        if [ -f /etc/hysteria/config.json ]; then
-            HM_PORT=$(python3 -c "import json;print(json.load(open('/etc/hysteria/config.json'))['listen'])" 2>/dev/null | tr -d ':')
-            HM_OBFS=$(python3 -c "import json;print(json.load(open('/etc/hysteria/config.json'))['obfs'])" 2>/dev/null)
-            echo -e "  ${NEON}◈${NC} ${W}Puerto:${NC} ${Y}${HM_PORT}${NC}"
-            echo -e "  ${NEON}◈${NC} ${W}Obfs:${NC}   ${Y}${HM_OBFS}${NC}"
+        if [ -f /etc/hysteria-ltm/config.json ]; then
+            HM_PORT=$(python3 -c "import json;print(json.load(open('/etc/hysteria-ltm/config.json'))['listen'])" 2>/dev/null | tr -d ':')
+            HM_OBFS=$(python3 -c "import json;print(json.load(open('/etc/hysteria-ltm/config.json'))['obfs'])" 2>/dev/null)
+            echo -e "  ${NEON}◈${NC} ${W}Puerto real:${NC} ${Y}${HM_PORT}${NC}"
+            echo -e "  ${NEON}◈${NC} ${W}Rango NAT:${NC}   ${Y}10000-65000${NC}"
+            echo -e "  ${NEON}◈${NC} ${W}Obfs:${NC}        ${Y}${HM_OBFS}${NC}"
         fi
         echo ""; sep
         printf " ${Y}❬1❭ ⚡ Instalar        ❬2❭ ▶  Iniciar${NC}\n"
@@ -1869,14 +1896,14 @@ INSTALLEOF
                 banner; sep; echo -e "  ${Y}  INSTALAR UDP HYSTERIA LTM${NC}"; sep; echo ""
                 read -p "  Dominio (ENTER para IP del servidor): " HM_DOMAIN
                 [ -z "$HM_DOMAIN" ] && HM_DOMAIN=$(curl -s -4 ifconfig.me 2>/dev/null || hostname -I | awk '{print $1}')
-                read -p "  Puerto UDP (default 36712): " HM_PORT; HM_PORT=${HM_PORT:-36712}
+                read -p "  Puerto UDP real (default 36712): " HM_PORT; HM_PORT=${HM_PORT:-36712}
                 read -p "  Password inicial (default ltm2026): " HM_PASS; HM_PASS=${HM_PASS:-ltm2026}
                 echo -e "\n  ${C}Instalando dependencias...${NC}"
-                apt install -y sqlite3 openssl wget curl > /dev/null 2>&1
-                echo -e "  ${C}Instalando UDP Hysteria LTM...${NC}"
+                apt install -y sqlite3 openssl wget curl iptables > /dev/null 2>&1
+                echo -e "  ${C}Instalando UDP Hysteria LTM (con NAT 10000-65000)...${NC}"
                 LTM_DOMAIN="$HM_DOMAIN" LTM_PORT=":${HM_PORT}" LTM_OBFS="LTM" LTM_PASSWORD="$HM_PASS" bash "$INSTALL_SCRIPT" install
                 echo -e "  ${G}OK UDP Hysteria LTM instalado${NC}"
-                echo -e "  ${NEON}◈${NC} Puerto: ${Y}$HM_PORT${NC}  Obfs: ${Y}LTM${NC}  Pass: ${Y}$HM_PASS${NC}"
+                echo -e "  ${NEON}◈${NC} Puerto real: ${Y}$HM_PORT${NC}  Rango cliente: ${Y}10000-65000${NC}  Obfs: ${Y}LTM${NC}  Pass: ${Y}$HM_PASS${NC}"
                 read -p "  ENTER..." ;;
             2) systemctl start hysteria-ltm && echo -e "  ${G}Iniciado${NC}"; sleep 1 ;;
             3) systemctl stop hysteria-ltm && echo -e "  ${Y}Detenido${NC}"; sleep 1 ;;
@@ -1885,18 +1912,18 @@ INSTALLEOF
                 banner; sep; echo -e "  ${Y}  CREAR USUARIO${NC}"; sep; echo ""
                 read -p "  Usuario: " HM_USER
                 read -p "  Password: " HM_UPASS
-                sqlite3 /etc/hysteria/udpusers.db "INSERT OR REPLACE INTO users (username, password) VALUES ('$HM_USER','$HM_UPASS');" 2>/dev/null
+                sqlite3 /etc/hysteria-ltm/udpusers.db "INSERT OR REPLACE INTO users (username, password) VALUES ('$HM_USER','$HM_UPASS');" 2>/dev/null
                 bash "$INSTALL_SCRIPT" regen
                 echo -e "  ${G}OK Usuario creado y config recargada${NC}"; sleep 2 ;;
             6)
                 banner; sep; echo -e "  ${Y}  USUARIOS${NC}"; sep; echo ""
-                sqlite3 /etc/hysteria/udpusers.db "SELECT username || ' : ' || password FROM users;" 2>/dev/null | while read line; do
+                sqlite3 /etc/hysteria-ltm/udpusers.db "SELECT username || ' : ' || password FROM users;" 2>/dev/null | while read line; do
                     echo -e "  ${G}$line${NC}"
                 done
                 echo ""; read -p "  ENTER..." ;;
             7)
                 read -p "  Usuario a eliminar: " HM_DEL
-                sqlite3 /etc/hysteria/udpusers.db "DELETE FROM users WHERE username='$HM_DEL';" 2>/dev/null
+                sqlite3 /etc/hysteria-ltm/udpusers.db "DELETE FROM users WHERE username='$HM_DEL';" 2>/dev/null
                 bash "$INSTALL_SCRIPT" regen
                 echo -e "  ${G}Eliminado${NC}"; sleep 1 ;;
             8)
@@ -1905,10 +1932,12 @@ INSTALLEOF
                     systemctl stop hysteria-ltm 2>/dev/null
                     systemctl disable hysteria-ltm 2>/dev/null
                     rm -f /etc/systemd/system/hysteria-ltm.service
-                    rm -f /usr/local/bin/hysteria
-                    rm -rf /etc/hysteria "$HUDP_DIR"
+                    rm -f /usr/local/bin/hysteria-ltm-bin
+                    rm -rf /etc/hysteria-ltm "$HUDP_DIR"
                     systemctl daemon-reload
-                    echo -e "  ${G}Desinstalado${NC}"; sleep 2
+                    echo -e "  ${Y}Nota: las reglas iptables NAT no se revirtieron automaticamente.${NC}"
+                    echo -e "  ${Y}Si quieres limpiarlas: iptables -t nat -F PREROUTING${NC}"
+                    echo -e "  ${G}Desinstalado${NC}"; sleep 3
                 fi ;;
             0) break ;;
         esac
