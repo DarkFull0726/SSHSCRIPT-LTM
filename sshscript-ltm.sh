@@ -1750,7 +1750,9 @@ detectar_arch() {
 }
 
 obtener_usuarios() {
-    sqlite3 "$USER_DB" "SELECT username || ':' || password FROM users;" 2>/dev/null | paste -sd, -
+    sqlite3 "$USER_DB" "SELECT password FROM users;" 2>/dev/null | while read -r p; do
+        printf '"%s",' "$p"
+    done | sed 's/,$//'
 }
 
 configurar_db() {
@@ -1763,7 +1765,7 @@ configurar_db() {
 
 generar_config() {
     local_users=$(obtener_usuarios)
-    [ -z "$local_users" ] && local_users="$PASSWORD"
+    [ -z "$local_users" ] && local_users="\"$PASSWORD\""
     cat << EOF > "$CONFIG_FILE"
 {
   "server": "$DOMAIN",
@@ -1780,7 +1782,7 @@ generar_config() {
   "obfs": "$OBFS",
   "auth": {
     "mode": "passwords",
-    "config": ["$local_users"]
+    "config": [$local_users]
   }
 }
 EOF
