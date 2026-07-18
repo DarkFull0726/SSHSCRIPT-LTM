@@ -5,7 +5,7 @@
 #   Ubuntu 22/24/25
 # ═══════════════════════════════════════════════════════
 
-SCRIPT_VERSION="5.7"
+SCRIPT_VERSION="5.8"
 R='\033[0;31m'
 G='\033[0;32m'
 Y='\033[1;33m'
@@ -29,9 +29,11 @@ sed -i 's/use_authtok //' /etc/pam.d/common-password 2>/dev/null
 sed -i '/pam_pwquality/d' /etc/pam.d/common-password 2>/dev/null
 sed -i '/pam_cracklib/d' /etc/pam.d/common-password 2>/dev/null
 
-# Configurar UFW si esta activo
-if command -v ufw > /dev/null 2>&1 && ufw status | grep -q "Status: active"; then
+# Configurar UFW (se agregan las reglas SIEMPRE, este activo o no,
+# para que el puerto 22 quede permitido antes de cualquier "ufw enable")
+if command -v ufw > /dev/null 2>&1; then
     ufw allow 22/tcp > /dev/null 2>&1
+    ufw allow OpenSSH > /dev/null 2>&1
     ufw allow 80/tcp > /dev/null 2>&1
     ufw allow 443/tcp > /dev/null 2>&1
     ufw allow 8080/tcp > /dev/null 2>&1
@@ -42,7 +44,9 @@ if command -v ufw > /dev/null 2>&1 && ufw status | grep -q "Status: active"; the
     ufw allow 5667/udp > /dev/null 2>&1
     ufw allow 36712/udp > /dev/null 2>&1
     ufw allow 90/tcp > /dev/null 2>&1
-    ufw reload > /dev/null 2>&1
+    if ufw status | grep -q "Status: active"; then
+        ufw reload > /dev/null 2>&1
+    fi
 fi
 
 # ══════════════════════════════════════════
@@ -485,14 +489,7 @@ menu_udp() {
         case $OPT in
             1)
                 echo -e "\n  ${C}Instalando UDP Custom (Epro Dev Team)...${NC}"
-                sudo ufw allow 53/udp >/dev/null 2>&1
-                sudo ufw allow 5300/udp >/dev/null 2>&1
-                sudo ufw allow 7300/udp >/dev/null 2>&1
-                sudo ufw --force enable >/dev/null 2>&1
-                sudo ufw allow 53/udp >/dev/null 2>&1
-                sudo ufw allow 5300/udp >/dev/null 2>&1
-                sudo ufw allow 7300/udp >/dev/null 2>&1
-                sudo ufw --force enable >/dev/null 2>&1
+                sudo ufw allow 22/tcp >/dev/null 2>&1
                 sudo ufw allow 53/udp >/dev/null 2>&1
                 sudo ufw allow 5300/udp >/dev/null 2>&1
                 sudo ufw allow 7300/udp >/dev/null 2>&1
@@ -752,12 +749,7 @@ menu_ziv() {
         [ -f /etc/zivpn/config.json ] && PORT=$(cat /etc/zivpn/config.json | python3 -c "import json,sys; print(json.load(sys.stdin).get('listen',':5667').replace(':',''))" 2>/dev/null) && echo -e "  Puerto: ${Y}${PORT}${NC}"
         echo ""; sep
         echo -e "  ${W}[1]${NC} Instalar ZIV VPN V2 (Recomendado)"
-                sudo ufw allow 5667/udp >/dev/null 2>&1
-                sudo ufw allow 5667/tcp >/dev/null 2>&1
-                sudo ufw --force enable >/dev/null 2>&1
-                sudo ufw allow 5667/udp >/dev/null 2>&1
-                sudo ufw allow 5667/tcp >/dev/null 2>&1
-                sudo ufw --force enable >/dev/null 2>&1
+                sudo ufw allow 22/tcp >/dev/null 2>&1
                 sudo ufw allow 5667/udp >/dev/null 2>&1
                 sudo ufw allow 5667/tcp >/dev/null 2>&1
                 sudo ufw --force enable >/dev/null 2>&1
@@ -1932,12 +1924,7 @@ INSTALLEOF
                 echo -e "\n  ${C}Instalando dependencias...${NC}"
                 apt install -y sqlite3 openssl wget curl iptables > /dev/null 2>&1
                 echo -e "  ${C}Instalando UDP Hysteria LTM (con NAT 10000-65000)...${NC}"
-                sudo ufw allow $HM_PORT/udp >/dev/null 2>&1
-                sudo ufw allow 10000:65000/udp >/dev/null 2>&1
-                sudo ufw --force enable >/dev/null 2>&1
-                sudo ufw allow $HM_PORT/udp >/dev/null 2>&1
-                sudo ufw allow 10000:65000/udp >/dev/null 2>&1
-                sudo ufw --force enable >/dev/null 2>&1
+                sudo ufw allow 22/tcp >/dev/null 2>&1
                 sudo ufw allow $HM_PORT/udp >/dev/null 2>&1
                 sudo ufw allow 10000:65000/udp >/dev/null 2>&1
                 sudo ufw --force enable >/dev/null 2>&1
